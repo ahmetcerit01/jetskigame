@@ -14,7 +14,8 @@ Shader "JetskiRunner/PostFX"
     // 0 over the jetski and rider, 1 away from them, so the speed blur never touches the player
     float BlurAmount(float2 uv, float2 toC)
     {
-        return saturate(dot(toC, toC) * 7) * smoothstep(.75, 1.3, length((uv - _Focus.xy) / _Focus.zw));
+        // only the outer band of the screen: the lanes and the scenery right beside them stay sharp
+        return smoothstep(.12, .3, dot(toC, toC)) * smoothstep(.75, 1.3, length((uv - _Focus.xy) / _Focus.zw));
     }
 
     // 4-tap box: cheap, and stable enough once chained across mips

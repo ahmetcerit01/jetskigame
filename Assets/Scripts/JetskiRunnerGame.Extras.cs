@@ -17,7 +17,7 @@ public sealed partial class JetskiRunnerGame
     // ---------- score ----------
     float score; int revives, runCoins; bool newBest, caught;
     public int Score => Mathf.FloorToInt(score);
-    public int Multiplier => 1 + Mathf.Min(5, Mathf.FloorToInt(distanceTravelled / 350f));
+    public int Multiplier => 1 + Mathf.Min(5, Mathf.FloorToInt(distanceTravelled / MultiplierStep));
     public int RunCoins => runCoins;
     public bool NewBest => newBest;
     public bool Caught => caught;
@@ -47,7 +47,9 @@ public sealed partial class JetskiRunnerGame
             return powers;
         }
     }
-    float BoostTime => (boostDuration + .7f * RunnerSave.Level(RunnerSave.Upgrade.Boost)) * RunnerCatalog.BoostFactor;
+    float BoostTime => RunnerSave.Duration(RunnerSave.Upgrade.Boost) * RunnerCatalog.BoostFactor;
+    const float ScorePerMetre = .3f, ScorePerCoin = 3f;   // the coins banked are unchanged
+    const float MultiplierStep = 550f;
 
     // ---------- duck / chaser ----------
     float duckLeft, stumbleSlow, stumbleBlend, chaseLeft, introChase;
@@ -65,6 +67,7 @@ public sealed partial class JetskiRunnerGame
         ui = RunnerUI.Create(this);
         CreateChaser();
         WearLoadout();
+        RunnerMissions.BeginRun();
         CreateShieldBubble();
         CreateWake();
         CreateSeagulls();
@@ -89,7 +92,9 @@ public sealed partial class JetskiRunnerGame
         if (state == RunState.Intro) return;
         if (!skipIntro && state == RunState.Menu && introRoot) { BeginIntro(); return; }
         if (state == RunState.Running && distanceTravelled > 0) return;
+        SeatRidersWithoutIntro();
         state = RunState.Running;
+        runStartedAt = Time.time;
         introChase = 3.2f;          // the rival shows up behind you at the start, like a warning
     }
 
@@ -134,6 +139,7 @@ public sealed partial class JetskiRunnerGame
     void FinishRun()
     {
         state = RunState.Over;
+        RunnerMissions.Flush();
         if (Score > RunnerSave.Best) { RunnerSave.Best = Score; newBest = true; }
         RunnerSave.Save();
     }
@@ -143,8 +149,9 @@ public sealed partial class JetskiRunnerGame
     void UpdateExtras(float speed)
     {
         RemoveIntroWhenPassed();
+        UpdateProgress();
         float dt = Time.deltaTime;
-        score += speed * dt * Multiplier;
+        score += speed * dt * Multiplier * ScorePerMetre;
         magnetLeft = Mathf.Max(0, magnetLeft - dt);
         if (rider) rider.HoldMagnet = magnetLeft > 0;
         shieldLeft = Mathf.Max(0, shieldLeft - dt);
@@ -191,7 +198,7 @@ public sealed partial class JetskiRunnerGame
 
     void Duck()
     {
-        if (duckLeft <= 0) audioFx?.Carve();
+        if (duckLeft <= 0) { audioFx?.Carve(); RunnerMissions.Add(RunnerMissions.Goal.Ducks, 1); }
         duckLeft = .85f;
     }
 
@@ -255,6 +262,7 @@ public sealed partial class JetskiRunnerGame
             case TriggerKind.Shield: shieldLeft = RunnerSave.Duration(RunnerSave.Upgrade.Shield); break;
             case TriggerKind.DoubleCoins: doubleLeft = RunnerSave.Duration(RunnerSave.Upgrade.DoubleCoins); break;
         }
+        RunnerMissions.Add(RunnerMissions.Goal.PowerUps, 1);
         audioFx?.PowerUp();
         EmitDrops(t.transform.position, 14, Vector3.zero, 3f, 1f, 4f, .3f, .6f, CurrentSpeed);
         Destroy(t.gameObject);
@@ -264,8 +272,10 @@ public sealed partial class JetskiRunnerGame
     {
         int n = doubleLeft > 0 ? 2 : 1;
         coins += n; runCoins += n;
+        RunnerMissions.Add(RunnerMissions.Goal.Coins, n);
+        RunnerMissions.Best(RunnerMissions.Goal.CoinsInRun, runCoins);
         RunnerSave.Bank += n;
-        score += 10 * n * Multiplier * RunnerCatalog.BonusFactor;
+        score += ScorePerCoin * n * Multiplier * RunnerCatalog.BonusFactor;
         audioFx?.Coin();
     }
 
@@ -695,6 +705,19 @@ public sealed partial class JetskiRunnerGame
         EmitDrops(at, 10, Vector3.zero, 3f, 2f, 5f, .25f, .55f, CurrentSpeed);
     }
 
+    // Keeps a world-space label facing the camera, just in front of the object it belongs to.
+    sealed class FaceCamera : MonoBehaviour
+    {
+        const float Lift = .12f;
+        void LateUpdate()
+        {
+            var cam = Camera.main;
+            if (!cam || !transform.parent) return;
+            transform.rotation = cam.transform.rotation;
+            transform.position = transform.parent.position - cam.transform.forward * Lift;
+        }
+    }
+
     sealed class BrokenPiece : MonoBehaviour
     {
         const float Life = 1.3f;
@@ -715,53 +738,6 @@ public sealed partial class JetskiRunnerGame
         }
     }
 
-    void CreatePowerUp(int laneIndex, float z)
-    {
-        ExtraMaterials();
-        var kind = (TriggerKind)((int)TriggerKind.Magnet + Random.Range(0, 3));
-        var go = Root("Power-up | " + kind, laneIndex, z, kind);
-        go.transform.localPosition += Vector3.up * 1.25f;
-        Color glow;
-        if (kind == TriggerKind.Magnet)
-        {
-            glow = new Color(1f, .3f, .3f);
-            Part(go, PrimitiveType.Cylinder, new Vector3(-.24f, .08f, 0), new Vector3(.2f, .26f, .2f), red);
-            Part(go, PrimitiveType.Cylinder, new Vector3(.24f, .08f, 0), new Vector3(.2f, .26f, .2f), red);
-            Part(go, PrimitiveType.Cube, new Vector3(0, -.2f, 0), new Vector3(.68f, .2f, .2f), red);
-            Part(go, PrimitiveType.Cylinder, new Vector3(-.24f, .4f, 0), new Vector3(.21f, .07f, .21f), white);
-            Part(go, PrimitiveType.Cylinder, new Vector3(.24f, .4f, 0), new Vector3(.21f, .07f, .21f), white);
-        }
-        else if (kind == TriggerKind.Shield)
-        {
-            glow = new Color(.3f, .85f, 1f);
-            Part(go, PrimitiveType.Cylinder, Vector3.zero, new Vector3(.8f, .05f, .8f), cyan, new Vector3(90, 0, 0));
-            Part(go, PrimitiveType.Cylinder, new Vector3(0, 0, -.04f), new Vector3(.5f, .05f, .5f), white, new Vector3(90, 0, 0));
-            Part(go, PrimitiveType.Cube, new Vector3(0, 0, -.08f), new Vector3(.12f, .42f, .04f), cyan);
-            Part(go, PrimitiveType.Cube, new Vector3(0, 0, -.08f), new Vector3(.42f, .12f, .04f), cyan);
-        }
-        else
-        {
-            glow = new Color(1f, .8f, .2f);
-            Part(go, PrimitiveType.Cylinder, Vector3.zero, new Vector3(.85f, .06f, .85f), gold, new Vector3(90, 0, 0));
-            var label = new GameObject("x2"); label.transform.SetParent(go.transform, false);
-            label.transform.localPosition = new Vector3(0, 0, -.08f);
-            var font = Resources.Load<Font>("Fonts/JetwakeBrush");
-            var tm = label.AddComponent<TextMesh>();
-            // the font comes first: text set before it makes Unity rasterise the built-in font in mid-run
-            if (font) { tm.font = font; label.GetComponent<MeshRenderer>().sharedMaterial = RunnerCurve.TextMaterial(font); }
-            tm.text = "x2"; tm.fontSize = 64; tm.characterSize = .07f; tm.anchor = TextAnchor.MiddleCenter; tm.alignment = TextAlignment.Center;
-            tm.color = new Color(.35f, .15f, 0f);
-            label.transform.localRotation = Quaternion.Euler(0, 180, 0);
-        }
-        if (bubbleMaterial)
-        {
-            var b = Part(go, PrimitiveType.Sphere, Vector3.zero, Vector3.one * 1.25f, new Material(bubbleMaterial));
-            b.GetComponent<Renderer>().sharedMaterial.SetColor("_TintColor", new Color(glow.r * .5f, glow.g * .5f, glow.b * .5f, .14f));
-        }
-        var s = go.AddComponent<SphereCollider>(); s.isTrigger = true; s.radius = .8f;
-        CreateCoinRow((laneIndex + 1) % 3, z, 3);
-    }
-
     // Floating log boom: jump it. Spans one lane, or (later in the run) all three.
     // Logs are light: running into one stumbles the player and breaks it.
     void CreateLogRow(int freeLane, float z, bool allLanes)
@@ -770,11 +746,29 @@ public sealed partial class JetskiRunnerGame
         int laneIndex = allLanes ? 1 : (freeLane + Random.Range(1, 3)) % 3;
         float length = allLanes ? laneWidth * 3f + .4f : laneWidth * .95f;
         var go = Root(allLanes ? "Log boom | all lanes (jump)" : "Log boom (jump)", laneIndex, z, TriggerKind.Obstacle, allLanes);
-        Part(go, PrimitiveType.Cylinder, new Vector3(0, .2f, 0), new Vector3(.55f, length * .5f, .55f), bark, new Vector3(0, 0, 90));
-        for (int i = 0; i < (allLanes ? 4 : 2); i++)
+        var logModel = scenery != null ? scenery.Model(LogModel) : null;
+        if (logModel)
         {
-            float x = Mathf.Lerp(-length * .5f, length * .5f, allLanes ? i / 3f : i);
-            Part(go, PrimitiveType.Sphere, new Vector3(x, .42f, 0), Vector3.one * .42f, i % 2 == 0 ? red : white);
+            // one Meshy log per lane, half sunk so it floats; a boom across the water is three of them end to end
+            int pieces = allLanes ? 3 : 1;
+            for (int i = 0; i < pieces; i++)
+            {
+                var log = Instantiate(logModel, go.transform);
+                float x = allLanes ? (i - 1) * laneWidth : 0f;
+                log.transform.localPosition = new Vector3(x, -LogSink, 0);
+                log.transform.localRotation = Quaternion.Euler(0, allLanes ? (i - 1) * 4f : Random.Range(-6f, 6f), 0);
+                float s = laneWidth * .95f / LogModelWidth;
+                log.transform.localScale = new Vector3(s, s * LogFlatten, s * LogFlatten);
+            }
+        }
+        else
+        {
+            Part(go, PrimitiveType.Cylinder, new Vector3(0, .2f, 0), new Vector3(.55f, length * .5f, .55f), bark, new Vector3(0, 0, 90));
+            for (int i = 0; i < (allLanes ? 4 : 2); i++)
+            {
+                float x = Mathf.Lerp(-length * .5f, length * .5f, allLanes ? i / 3f : i);
+                Part(go, PrimitiveType.Sphere, new Vector3(x, .42f, 0), Vector3.one * .42f, i % 2 == 0 ? red : white);
+            }
         }
         TriggerBox(go, new Vector3(0, .35f, 0), new Vector3(length, .8f, .5f));
         go.GetComponent<RunnerTrigger>().Light = true;
@@ -784,12 +778,17 @@ public sealed partial class JetskiRunnerGame
         for (int i = 0; i < 5; i++)
         {
             float t = (i + .5f) / 5f;
-            CreateCoinRow(coinLane, z - flight * .5f + t * flight, 1);
-            var c = spawned[spawned.Count - 1].transform;
+            var made = CreateCoinRow(coinLane, z - flight * .5f + t * flight, 1);
+            if (!made) continue;   // skipped spot: never lift whatever was spawned last, the log included
+            var c = made.transform;
             c.localPosition = new Vector3(c.localPosition.x, .6f + 4f * playerJumpHeight * t * (1f - t) * .9f, c.localPosition.z);
         }
         if (!allLanes) CreateCoinRow(freeLane, z - 3f, 3);
     }
+
+    // Meshy obstacles; without them the primitive versions below are built instead.
+    const string LogModel = "41-log-boom", FlagGateModel = "42-pirate-flag-gate";
+    const float LogModelWidth = 2.41f, LogSink = .35f, LogFlatten = .9f, FlagGateWidth = 2.9f;
 
     // Hanging sail (or icicles in the cave) between two posts: duck under it with swipe down / S.
     void CreateBannerRow(int freeLane, float z, bool allLanes)
@@ -799,9 +798,13 @@ public sealed partial class JetskiRunnerGame
         int laneIndex = allLanes ? 1 : (freeLane + Random.Range(1, 3)) % 3;
         float width = allLanes ? laneWidth * 3f + .2f : laneWidth * .98f;
         var go = Root(cave ? "Icicle curtain (duck)" : "Hanging sail (duck)", laneIndex, z, TriggerKind.Overhead, allLanes);
-        for (int s = -1; s <= 1; s += 2)
-            Part(go, PrimitiveType.Cylinder, new Vector3(s * width * .5f, 1.4f, 0), new Vector3(.16f, 1.45f, .16f), cave ? ice : bark);
-        Part(go, PrimitiveType.Cube, new Vector3(0, 2.8f, 0), new Vector3(width + .3f, .16f, .16f), cave ? ice : bark);
+        var gateModel = !cave && scenery != null ? scenery.Model(FlagGateModel) : null;
+        if (!gateModel)
+        {
+            for (int s = -1; s <= 1; s += 2)
+                Part(go, PrimitiveType.Cylinder, new Vector3(s * width * .5f, 1.4f, 0), new Vector3(.16f, 1.45f, .16f), cave ? ice : bark);
+            Part(go, PrimitiveType.Cube, new Vector3(0, 2.8f, 0), new Vector3(width + .3f, .16f, .16f), cave ? ice : bark);
+        }
         var icicles = cave && scenery != null ? scenery.Model(allLanes ? "30-icicle-curtain" : "29-icicle-cluster") : null;
         if (icicles)
         {
@@ -818,6 +821,18 @@ public sealed partial class JetskiRunnerGame
             {
                 float x = -width * .5f + (i + .5f) * width / count, len = Random.Range(.6f, 1.3f);
                 Part(go, PrimitiveType.Capsule, new Vector3(x, 2.75f - len * .5f, 0), new Vector3(.16f, len * .5f, .16f), ice);
+            }
+        }
+        else if (gateModel)
+        {
+            // the Meshy gate at its own size: its flag hangs down to about 1.5 m, where the duck trigger starts
+            int gates = allLanes ? 3 : 1;
+            for (int i = 0; i < gates; i++)
+            {
+                var gate = Instantiate(gateModel, go.transform);
+                gate.transform.localPosition = new Vector3(allLanes ? (i - 1) * laneWidth : 0f, 0, 0);
+                gate.transform.localRotation = Quaternion.identity;
+                gate.transform.localScale = new Vector3(laneWidth * .98f / FlagGateWidth, 1f, 1f);
             }
         }
         else

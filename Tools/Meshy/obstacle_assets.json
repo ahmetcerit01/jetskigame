@@ -1,0 +1,17 @@
+[
+ {
+  "id": 41,
+  "name": "41-log-boom",
+  "fit": "width",
+  "size": 2.4,
+  "faces": 6000,
+  "texture": 2048
+ },
+ {
+  "id": 42,
+  "name": "42-pirate-flag-gate",
+  "fit": "width",
+  "size": 2.9,
+  "faces": 3000
+ }
+]

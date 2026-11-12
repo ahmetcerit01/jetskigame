@@ -1,0 +1,15 @@
+{
+ "style": "Stylized vibrant tropical pirate mobile game art, chunky rounded beveled forms, simplified hand-painted surfaces, isolated single asset, three-quarter view, full object visible with generous margin, plain light gray background, soft neutral studio lighting, subtle contact shadow, no scene, no water, no text, no UI, no collage.",
+ "assets": [
+  {
+   "name": "41-log-boom",
+   "aspect": "16:9",
+   "prompt": "One floating log obstacle: a single thick wooden tree trunk lying flat and horizontal, long and low, rough brown bark with a few knots, sawn ends showing light tree rings, two red and white striped float buoys strapped around it with rope, chunky stylized proportions, solid watertight shape."
+  },
+  {
+   "name": "42-pirate-flag-gate",
+   "aspect": "4:3",
+   "prompt": "One pirate flag gate obstacle seen from the front: two sturdy upright wooden posts joined at the top by a horizontal wooden crossbeam, a wide black pirate flag with a white skull and crossed bones hanging from the crossbeam between the posts, the bottom edge of the flag slightly ragged, rope lashings at the joints, open empty space under the flag, symmetrical, chunky stylized proportions."
+  }
+ ]
+}

@@ -6,14 +6,19 @@ using UnityEngine;
 public sealed partial class JetskiRunnerGame
 {
     const float MenuJetskiX = -2.45f, DockTop = .55f, WalkX = -4.2f, HeadZ = -1.2f;
-    const float HeroRunAt = .45f, HeroJumpAt = 1.75f, HeroLandAt = 2.35f;
-    const float RivalRunAt = .9f, RivalJumpAt = 2.4f, RivalLandAt = 3f;
-    const float CameraSwingAt = 2.45f, PullAwayAt = 2.6f, IntroLength = 3.8f;
+    const float HeroRunAt = .45f, HeroJumpAt = 2.05f, HeroLandAt = 2.6f;
+    const float RivalRunAt = .95f, RivalJumpAt = 2.7f, RivalLandAt = 3.25f;
+    const float CameraSwingAt = 2.75f, PullAwayAt = 2.9f, IntroLength = 4.15f;
+    // The leap: knees up through the middle of the flight, then into the riding pose so the pirate lands seated.
+    const float RunEaseIn = 1.5f, LeapHeight = 1.05f, LeapTuckUntil = .75f, LeapSeatFrom = .5f, LeapSeatBlend = .22f, LeapTurnBy = .25f;
+    // The jetski dips under the landing, then pulls away while the world starts to move.
+    const float LandingDip = .13f, LandingDipFade = 6f, LandingDipRock = 14f, PullAwaySpeed = .45f, LaunchSeconds = 1.1f;
     static readonly Vector3 HeroSpot = new Vector3(-3.1f, DockTop, -3.1f), RivalSpot = new Vector3(-6.3f, DockTop, -2.2f);
     static readonly Vector3 ChestSpot = HeroSpot + new Vector3(1.15f, 0, -.35f);
     static readonly Vector3 RivalJetskiSpot = new Vector3(-2.45f, WaterY, 1.5f);
-    static readonly Vector3[] HeroPath = { HeroSpot, new Vector3(WalkX, DockTop, HeadZ), new Vector3(WalkX, DockTop, 4.4f) };
-    static readonly Vector3[] RivalPath = { RivalSpot, new Vector3(WalkX, DockTop, HeadZ), new Vector3(WalkX, DockTop, 1.6f) };
+    // Each run ends a little short of its jetski, so the leap goes forwards and out over the water.
+    static readonly Vector3[] HeroPath = { HeroSpot, new Vector3(WalkX, DockTop, HeadZ), new Vector3(WalkX, DockTop, 2.7f) };
+    static readonly Vector3[] RivalPath = { RivalSpot, new Vector3(WalkX, DockTop, HeadZ), new Vector3(WalkX, DockTop, .8f) };
 
     Transform introRoot;
     IntroPirate heroActor, rivalActor;
@@ -22,7 +27,12 @@ public sealed partial class JetskiRunnerGame
     readonly System.Collections.Generic.List<Transform> treasure = new();
     float introTime, menuClock;
     bool heroLanded, rivalLanded;
-    Vector3 cameraFrom, heroLeapFrom, rivalLeapFrom; Quaternion cameraFromRotation;
+    Vector3 cameraFrom, heroLeapFrom, rivalLeapFrom; Quaternion cameraFromRotation, heroLeapFacing, rivalLeapFacing;
+    Transform rivalSeat;
+    float runStartedAt = -100f;
+
+    // The run does not start at full speed: the jetski gets going over the first second.
+    float Launch => Mathf.SmoothStep(PullAwaySpeed, 1f, (Time.time - runStartedAt) / LaunchSeconds);
 
     void CreateIntroScene()
     {
@@ -34,11 +44,9 @@ public sealed partial class JetskiRunnerGame
         IntroProp("15-crate", new Vector3(-7f, DockTop, -1.9f), 15f, 1f);
         IntroProp("16-barrel-closed", new Vector3(-7f, DockTop, -3.6f), 40f, 1f);
         // gold rising out of the open chest
-        if (goldPrefab)
-            for (int i = 0; i < 4; i++)
+        for (int i = 0; i < 4; i++)
             {
-                var coin = Instantiate(goldPrefab, introRoot);
-                foreach (var c in coin.GetComponentsInChildren<Collider>(true)) Destroy(c);
+                var coin = NewCoin(introRoot);
                 coin.transform.localScale = Vector3.one * .4f;
                 coin.SetActive(false);
                 treasure.Add(coin.transform);
@@ -57,7 +65,7 @@ public sealed partial class JetskiRunnerGame
         // both riders start off their jetskis
         SetRendered(rider.gameObject, false);
         var rivalRider = chaser.GetComponentInChildren<PirateRider>();
-        if (rivalRider) SetRendered(rivalRider.gameObject, false);
+        if (rivalRider) { SetRendered(rivalRider.gameObject, false); rivalSeat = rivalRider.transform; }
         chaser.position = RivalJetskiSpot; chaser.rotation = Quaternion.identity;
         chaser.gameObject.SetActive(true);
         chaserZ = RivalJetskiSpot.z;
@@ -252,7 +260,7 @@ public sealed partial class JetskiRunnerGame
             if (!open) continue;
             float phase = (Time.time * .55f + i * .25f) % 1f;
             coin.position = chest + new Vector3(Mathf.Sin(i * 2.4f) * .28f * phase, phase * 1.1f, Mathf.Cos(i * 2.4f) * .2f * phase);
-            coin.rotation = Quaternion.Euler(90f, Time.time * 240f + i * 60f, 0);
+            coin.rotation = Quaternion.Euler(0, Time.time * 240f + i * 60f, 0);
             coin.localScale = Vector3.one * .4f * Mathf.Sin(phase * Mathf.PI);
         }
     }
@@ -269,6 +277,20 @@ public sealed partial class JetskiRunnerGame
             if (state == RunState.Menu && introRoot) SetRendered(rider.gameObject, false);
         }
         if (heroActor) heroActor.Dress();
+    }
+
+    // A run can start without the opening scene (from a state other than the menu): the riders the scene hid
+    // must still be on their jetskis, and the actors on the dock must go.
+    void SeatRidersWithoutIntro()
+    {
+        if (!introRoot || heroLanded) return;
+        heroLanded = rivalLanded = true;
+        if (heroActor) heroActor.gameObject.SetActive(false);
+        if (rivalActor) rivalActor.gameObject.SetActive(false);
+        if (alertMark) alertMark.SetActive(false);
+        if (rider) SetRendered(rider.gameObject, true);
+        var rivalRider = chaser ? chaser.GetComponentInChildren<PirateRider>(true) : null;
+        if (rivalRider) SetRendered(rivalRider.gameObject, true);
     }
 
     void BeginIntro()
@@ -291,8 +313,8 @@ public sealed partial class JetskiRunnerGame
         bool Crossed(float at) => before < at && introTime >= at;
 
         if (Crossed(RivalRunAt)) alertMark.SetActive(false);
-        if (!heroLanded) ActOut(heroActor, HeroPath, HeroRunAt, HeroJumpAt, HeroLandAt, player.position, ref heroLeapFrom);
-        if (!rivalLanded) ActOut(rivalActor, RivalPath, RivalRunAt, RivalJumpAt, RivalLandAt, chaser.position + Vector3.up * .5f, ref rivalLeapFrom);
+        if (!heroLanded) ActOut(heroActor, HeroPath, HeroRunAt, HeroJumpAt, HeroLandAt, rider.transform, ref heroLeapFrom, ref heroLeapFacing);
+        if (!rivalLanded) ActOut(rivalActor, RivalPath, RivalRunAt, RivalJumpAt, RivalLandAt, rivalSeat ? rivalSeat : chaser, ref rivalLeapFrom, ref rivalLeapFacing);
         if (Crossed(HeroJumpAt) || Crossed(RivalJumpAt)) audioFx?.Jump();
         if (!heroLanded && introTime >= HeroLandAt)
         {
@@ -310,11 +332,16 @@ public sealed partial class JetskiRunnerGame
             ImpactSplash(chaser.position, .8f);
         }
 
-        // the jetski rocks under the jump, then pulls out towards the middle lane
+        // the jetski dips under the landing, then pulls out towards the middle lane as the water starts to move
         float pull = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(PullAwayAt, IntroLength, introTime));
+        float away = RunSpeed * PullAwaySpeed * pull * Time.deltaTime;
+        distanceTravelled += away;
+        movingWorld.position += Vector3.back * away;
+        float sinceLanding = introTime - HeroLandAt;
+        float dip = heroLanded ? Mathf.Exp(-sinceLanding * LandingDipFade) * Mathf.Cos(sinceLanding * LandingDipRock) * LandingDip : 0f;
         var p = player.position;
         p.x = Mathf.Lerp(MenuJetskiX, 0f, pull);
-        p.y = .15f + Mathf.Sin(Time.time * 2.2f) * .05f;
+        p.y = .15f + Mathf.Sin(Time.time * 2.2f) * .05f - dip;
         p.z = ScreenBase;
         player.position = p;
         player.rotation = Quaternion.Euler(heroLanded ? -6f * (1f - pull) : 0f, 14f * Mathf.Sin(pull * Mathf.PI), 0);
@@ -340,17 +367,18 @@ public sealed partial class JetskiRunnerGame
             gameCamera.transform.rotation = Quaternion.Slerp(cameraFromRotation, Quaternion.Euler(CameraPitch, 0, 0), swing);
         }
 
-        if (introTime >= IntroLength) { state = RunState.Running; introChase = 3.2f; }
+        if (introTime >= IntroLength) { state = RunState.Running; introChase = 3.2f; runStartedAt = Time.time - LaunchSeconds * .5f; }
     }
 
-    // One pirate's part: wait, run along the path, then leap onto the jetski.
-    void ActOut(IntroPirate actor, Vector3[] path, float runAt, float jumpAt, float landAt, Vector3 seat, ref Vector3 leapFrom)
+    // One pirate's part: wait, run along the path, then leap onto the jetski and land in the seat.
+    void ActOut(IntroPirate actor, Vector3[] path, float runAt, float jumpAt, float landAt, Transform seat, ref Vector3 leapFrom, ref Quaternion leapFacing)
     {
         if (introTime < runAt) return;
         if (introTime < jumpAt)
         {
             actor.Running = true;
-            float along = Mathf.InverseLerp(runAt, jumpAt, introTime) * PathLength(path);
+            // pushes off from a standstill and is at full speed for the jump
+            float along = Mathf.Pow(Mathf.InverseLerp(runAt, jumpAt, introTime), RunEaseIn) * PathLength(path);
             for (int i = 1; i < path.Length; i++)
             {
                 float leg = Vector3.Distance(path[i - 1], path[i]);
@@ -366,12 +394,19 @@ public sealed partial class JetskiRunnerGame
         if (actor.Grounded)
         {
             actor.Grounded = false; actor.Running = false;
-            actor.Play("Jump");
-            actor.FaceTowards(seat + Vector3.forward * 8f, .2f);
+            actor.StopTurning();
             leapFrom = actor.transform.position;
+            var ahead = seat.position - leapFrom; ahead.y = 0;
+            leapFacing = ahead.sqrMagnitude > .001f ? Quaternion.LookRotation(ahead) : actor.transform.rotation;
+            actor.LeapFrom = actor.transform.rotation;
         }
-        float t = Mathf.Clamp01((introTime - jumpAt) / (landAt - jumpAt));
-        actor.transform.position = Vector3.Lerp(leapFrom, seat, t) + Vector3.up * 6f * t * (1f - t);
+        float flight = Mathf.Clamp01((introTime - jumpAt) / (landAt - jumpAt));
+        actor.Leap = Mathf.Sin(Mathf.Min(1f, flight / LeapTuckUntil) * Mathf.PI);
+        if (!actor.Seating && flight >= LeapSeatFrom) { actor.Seating = true; actor.Play("Ride", LeapSeatBlend); }
+        actor.transform.position = Vector3.Lerp(leapFrom, seat.position, flight) + Vector3.up * LeapHeight * 4f * flight * (1f - flight);
+        // turns into the jump, then lines up with the seat
+        var towards = Quaternion.Slerp(actor.LeapFrom, leapFacing, Mathf.Clamp01(flight / LeapTurnBy));
+        actor.transform.rotation = Quaternion.Slerp(towards, seat.rotation, Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(LeapSeatFrom, 1f, flight)));
     }
 
     static float PathLength(Vector3[] path)
@@ -387,23 +422,30 @@ public sealed partial class JetskiRunnerGame
     }
 }
 
-// A pirate on the dock: plays the rider's clips, and poses the bones by hand for what has no clip (bending over the chest, running).
+// A pirate on the dock: plays the rider's clips, and poses the bones by hand for what has no clip (bending over the
+// chest, running, leaping).
 sealed class IntroPirate : MonoBehaviour
 {
-    public float Lean;
-    public bool Grounded = true, Running;
+    const float StrideLength = 1.45f;     // metres covered by one full cycle of both legs
+    const float ThighSwing = 44f, ThighForward = 12f, KneeBase = 18f, KneeFold = 62f, ArmSwing = 40f, ElbowBend = 70f, RunLean = 12f, ShoulderTwist = 9f;
+
+    public float Lean, Leap;
+    public bool Grounded = true, Running, Seating;
     public float GroundY;
-    float leanShown, runShown, turnSpeed;
+    public Quaternion LeapFrom;
+    float leanShown, runShown, turnSpeed, stride;
     Quaternion turnTo;
     bool turning;
+    Vector3 lastPosition;
     Animator animator;
-    Transform spine, chest, neck, leftFoot, rightFoot, leftThigh, rightThigh, leftShin, rightShin, leftArm, rightArm;
+    Transform spine, chest, neck, leftFoot, rightFoot, leftThigh, rightThigh, leftShin, rightShin, leftArm, rightArm, leftForearm, rightForearm;
 
     void Awake()
     {
         animator = GetComponent<Animator>();
         animator.applyRootMotion = false;
         animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+        lastPosition = transform.position;
         if (!animator.isHuman) return;
         spine = animator.GetBoneTransform(HumanBodyBones.Spine);
         chest = animator.GetBoneTransform(HumanBodyBones.Chest);
@@ -416,11 +458,13 @@ sealed class IntroPirate : MonoBehaviour
         rightShin = animator.GetBoneTransform(HumanBodyBones.RightLowerLeg);
         leftArm = animator.GetBoneTransform(HumanBodyBones.LeftUpperArm);
         rightArm = animator.GetBoneTransform(HumanBodyBones.RightUpperArm);
+        leftForearm = animator.GetBoneTransform(HumanBodyBones.LeftLowerArm);
+        rightForearm = animator.GetBoneTransform(HumanBodyBones.RightLowerArm);
     }
 
     public void Dress() => RunnerCatalog.DressPirate(gameObject, RunnerCatalog.SelectedPirate);
 
-    public void Play(string clip) => animator.CrossFadeInFixedTime(clip, .15f, 0);
+    public void Play(string clip, float fade = .15f) => animator.CrossFadeInFixedTime(clip, fade, 0);
 
     public void FaceTowards(Vector3 point, float seconds)
     {
@@ -428,6 +472,8 @@ sealed class IntroPirate : MonoBehaviour
         if (flat.sqrMagnitude < .001f) return;
         turnTo = Quaternion.LookRotation(flat); turnSpeed = 180f / Mathf.Max(.05f, seconds); turning = true;
     }
+
+    public void StopTurning() => turning = false;
 
     static void Bend(Transform bone, Vector3 axis, float degrees)
     {
@@ -438,6 +484,11 @@ sealed class IntroPirate : MonoBehaviour
     {
         if (turning) transform.rotation = Quaternion.RotateTowards(transform.rotation, turnTo, turnSpeed * Time.deltaTime);
         var side = transform.right;
+
+        // the legs turn over with the ground actually covered, so the feet do not slide
+        var moved = transform.position - lastPosition; moved.y = 0;
+        lastPosition = transform.position;
+        stride += moved.magnitude / StrideLength * Mathf.PI * 2f;
 
         leanShown = Mathf.MoveTowards(leanShown, Lean, Time.deltaTime * 2.2f);
         if (leanShown > 0f)
@@ -450,14 +501,29 @@ sealed class IntroPirate : MonoBehaviour
         runShown = Mathf.MoveTowards(runShown, Running ? 1f : 0f, Time.deltaTime * 8f);
         if (runShown > 0f)
         {
-            float stride = Mathf.Sin(Time.time * 15f);
-            Bend(spine, side, runShown * 14f);
-            Bend(leftThigh, side, runShown * -48f * stride);
-            Bend(rightThigh, side, runShown * 48f * stride);
-            Bend(leftShin, side, runShown * 55f * Mathf.Max(0f, stride));
-            Bend(rightShin, side, runShown * 55f * Mathf.Max(0f, -stride));
-            Bend(leftArm, side, runShown * 42f * stride);
-            Bend(rightArm, side, runShown * -42f * stride);
+            // about the side axis a negative angle swings a limb forwards, a positive one back
+            float swing = Mathf.Sin(stride), forward = Mathf.Cos(stride);
+            Bend(spine, side, runShown * RunLean);
+            Bend(chest, Vector3.up, runShown * ShoulderTwist * swing);
+            Bend(leftThigh, side, runShown * (-ThighForward - ThighSwing * swing));
+            Bend(rightThigh, side, runShown * (-ThighForward + ThighSwing * swing));
+            // a knee folds while its leg comes forward and straightens to take the weight
+            Bend(leftShin, side, runShown * (KneeBase + KneeFold * Mathf.Max(0f, forward)));
+            Bend(rightShin, side, runShown * (KneeBase + KneeFold * Mathf.Max(0f, -forward)));
+            Bend(leftArm, side, runShown * ArmSwing * swing);
+            Bend(rightArm, side, runShown * -ArmSwing * swing);
+            Bend(leftForearm, side, runShown * -ElbowBend);
+            Bend(rightForearm, side, runShown * -ElbowBend);
+        }
+
+        if (Leap > 0f && !Seating)
+        {
+            Bend(leftThigh, side, Leap * -60f);
+            Bend(rightThigh, side, Leap * -38f);
+            Bend(leftShin, side, Leap * 75f);
+            Bend(rightShin, side, Leap * 55f);
+            Bend(leftArm, side, Leap * -55f);
+            Bend(rightArm, side, Leap * -55f);
         }
 
         // the model's origin is set for the jetski seat, so stand it on the planks by its feet

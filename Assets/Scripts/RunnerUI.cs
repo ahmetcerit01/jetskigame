@@ -32,7 +32,6 @@ public sealed partial class RunnerUI : MonoBehaviour
     Image bannerBack, continueBar;
     GameObject continueButton;
     readonly List<(GameObject row, Text label, Image fill)> powerRows = new();
-    readonly List<(RunnerSave.Upgrade u, Text info, Text cost, Image[] pips, Button buy)> shopRows = new();
 
     static readonly Color Panel = new(.03f, .08f, .14f, .88f);
     static readonly Color Orange = new(1f, .42f, .12f);
@@ -54,7 +53,7 @@ public sealed partial class RunnerUI : MonoBehaviour
 
     void Build()
     {
-        font = Resources.Load<Font>("Fonts/JetwakeBrush");
+        font = Resources.Load<Font>("Fonts/RunnerBold");
         rounded = MakeRounded(64, 22); circle = MakeRounded(64, 32); fadeDown = MakeFade(64); solid = Sprite.Create(Texture2D.whiteTexture, new Rect(0, 0, Texture2D.whiteTexture.width, Texture2D.whiteTexture.height), new Vector2(.5f, .5f));
         var canvas = gameObject.AddComponent<Canvas>(); canvas.renderMode = RenderMode.ScreenSpaceOverlay; canvas.sortingOrder = 10;
         var scaler = gameObject.AddComponent<CanvasScaler>();
@@ -68,7 +67,7 @@ public sealed partial class RunnerUI : MonoBehaviour
         {
             var es = new GameObject("EventSystem"); es.AddComponent<EventSystem>(); es.AddComponent<StandaloneInputModule>();
         }
-        BuildHud(); BuildMenu(); BuildShop(); BuildMarket(); BuildSettings(); BuildPause(); BuildOver(); BuildLoading(); BuildCurtain();
+        BuildTheme(); BuildHud(); BuildMenu(); BuildRewards(); BuildMarket(); BuildSettings(); BuildPause(); BuildOver(); BuildLoading(); BuildCurtain();
         PrepareFontAtlas();
     }
 
@@ -87,7 +86,7 @@ public sealed partial class RunnerUI : MonoBehaviour
     // Asking for every size in use now moves that work behind the loading screen.
     void PrepareFontAtlas()
     {
-        const string Letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 .,:;!?+-/()%'x";
+        const string Letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZÇĞİÖŞÜ0123456789 .,:;!?+-/()%'x";
         const int PowerUpLabelSize = 64;
         var sizes = new HashSet<int> { PowerUpLabelSize };
         foreach (var text in GetComponentsInChildren<Text>(true)) if (text.font == font) sizes.Add(text.fontSize);
@@ -97,33 +96,33 @@ public sealed partial class RunnerUI : MonoBehaviour
     void BuildHud()
     {
         hud = Group("HUD");
-        var pauseBtn = ButtonAt(hud, new Vector2(40, -60), new Vector2(120, 120), Anchor.TopLeft, "", Panel, () => game.TogglePause());
-        Box(pauseBtn, new Vector2(-18, 0), new Vector2(18, 54), Color.white); Box(pauseBtn, new Vector2(18, 0), new Vector2(18, 54), Color.white);
+        // score on a dark plate, the multiplier and distance under it
+        var plate = ThemePanel(hud, new Vector2(28, -28), new Vector2(430, 120), Anchor.TopLeft, pillSprite);
+        score = Heading(plate, "0", 84, new Vector2(16, 2), new Vector2(390, 110), Anchor.Center, Color.white, InkNavy);
+        score.alignment = TextAnchor.MiddleLeft;
+        var multBack = ThemePanel(hud, new Vector2(28, -158), new Vector2(150, 84), Anchor.TopLeft, cardSprite);
+        multiplier = Heading(multBack, "x1", 52, new Vector2(0, 2), new Vector2(150, 80), Anchor.Center, new Color(.55f, .95f, 1f), InkNavy);
+        distance = Heading(hud, "0 M", 36, new Vector2(196, -178), new Vector2(300, 50), Anchor.TopLeft, new Color(1, 1, 1, .9f), InkNavy, false);
+        distance.alignment = TextAnchor.MiddleLeft;
 
-        score = Label(hud, "0", 92, new Vector2(0, -50), new Vector2(700, 110), Anchor.Top);
-        var multBack = Box(hud, new Vector2(0, -175), new Vector2(150, 64), Gold, Anchor.Top);
-        multiplier = Label(multBack, "x1", 44, Vector2.zero, new Vector2(150, 64), Anchor.Center, new Color(.25f, .12f, 0f));
-        distance = Label(hud, "0 m", 38, new Vector2(0, -250), new Vector2(500, 50), Anchor.Top, new Color(1, 1, 1, .85f));
-
-        var coinBack = Box(hud, new Vector2(-40, -70), new Vector2(250, 88), Panel, Anchor.TopRight);
-        var coinIcon = Box(coinBack, new Vector2(-82, 0), new Vector2(70, 70), Gold); coinIcon.GetComponent<Image>().sprite = circle;
-        coinCount = Label(coinBack, "0", 50, new Vector2(30, 0), new Vector2(160, 80), Anchor.Center);
-        coinCount.alignment = TextAnchor.MiddleRight;
+        ButtonAt(hud, new Vector2(-28, -28), new Vector2(120, 120), Anchor.TopRight, "", Color.white, () => game.TogglePause()).GetComponent<Image>().sprite = tealButton;
+        IconImage(hud.transform.GetChild(hud.transform.childCount - 1).gameObject, "pause", new Vector2(0, 4), new Vector2(56, 56), Color.white);
+        coinCount = CoinPill(hud, new Vector2(-166, -42), Anchor.TopRight, 250);
 
         for (int i = 0; i < 4; i++)
         {
-            var row = Box(hud, new Vector2(40, -230 - i * 78), new Vector2(300, 64), Panel, Anchor.TopLeft);
-            var fill = Box(row, new Vector2(0, -26), new Vector2(276, 10), Color.white).GetComponent<Image>();
+            var row = ThemePanel(hud, new Vector2(28, -268 - i * 76), new Vector2(290, 64), Anchor.TopLeft, pillSprite);
+            var fill = Box(row, new Vector2(0, -22), new Vector2(250, 9), Color.white).GetComponent<Image>();
             fill.sprite = solid; fill.type = Image.Type.Filled; fill.fillMethod = Image.FillMethod.Horizontal;
-            var label = Label(row, "", 32, new Vector2(0, 6), new Vector2(280, 44), Anchor.Center);
+            var label = Heading(row, "", 30, new Vector2(0, 6), new Vector2(270, 44), Anchor.Center, Color.white, InkNavy, false);
             powerRows.Add((row, label, fill));
         }
 
-        bannerBack = Box(hud, new Vector2(0, -400), new Vector2(820, 110), new Color(.02f, .06f, .11f, .7f), Anchor.Top).GetComponent<Image>();
-        banner = Label(bannerBack.gameObject, "", 62, Vector2.zero, new Vector2(820, 110), Anchor.Center);
-        chaseWarning = Label(hud, "RIVAL ON YOUR TAIL!", 50, new Vector2(0, -320), new Vector2(900, 70), Anchor.Top, new Color(1f, .3f, .25f));
-        var hintBack = Box(hud, new Vector2(0, 36), new Vector2(940, 120), new Color(.02f, .06f, .11f, .6f), Anchor.Bottom);
-        hint = Label(hintBack, "SWIPE  LEFT / RIGHT  STEER\nUP  JUMP  -  DOWN  DUCK", 36, Vector2.zero, new Vector2(940, 120), Anchor.Center, new Color(1, 1, 1, .95f));
+        bannerBack = ThemePanel(hud, new Vector2(0, -420), new Vector2(820, 110), Anchor.Top, pillSprite).GetComponent<Image>();
+        banner = Heading(bannerBack.gameObject, "", 60, Vector2.zero, new Vector2(800, 110), Anchor.Center, Color.white, InkNavy);
+        chaseWarning = Heading(hud, "RAKİP PEŞİNDE!", 52, new Vector2(0, -320), new Vector2(900, 70), Anchor.Top, new Color(1f, .3f, .25f), InkNavy);
+        var hintBack = ThemePanel(hud, new Vector2(0, 36), new Vector2(940, 120), Anchor.Bottom, pillSprite);
+        hint = Heading(hintBack, "SAĞA SOLA KAYDIR: ŞERİT DEĞİŞTİR\nYUKARI: ZIPLA   AŞAĞI: EĞİL", 34, Vector2.zero, new Vector2(920, 120), Anchor.Center, Color.white, InkNavy, false);
     }
 
     // Laid out from the menu design: sizes are its pixels at DesignScale, with the safe area taken off the edges.
@@ -133,25 +132,20 @@ public sealed partial class RunnerUI : MonoBehaviour
     {
         menu = Group("Main menu");
         Sky(menu);
-        var coins = ArtPill(menu, "UI/pill-coins", new Vector2(-24, -4), 262, 87, Anchor.TopRight, 96, 24);
-        bankMenu = Label(coins, "0", 46, new Vector2(30, 0), new Vector2(190, 80), Anchor.Center, Cream);
-        bankMenu.alignment = TextAnchor.MiddleRight;
+        var gear = ButtonAt(menu, new Vector2(28, -28), new Vector2(116, 116), Anchor.TopLeft, "", Color.white, () => Show(settings));
+        gear.GetComponent<Image>().sprite = tealButton;
+        IconImage(gear, "gear", new Vector2(0, 4), new Vector2(66, 66), Color.white);
+        bankMenu = CoinPill(menu, new Vector2(-28, -40), Anchor.TopRight, 330, OpenMarket);
+        muteSlash = new GameObject("unused");
 
-        var sound = ArtButton(menu, "UI/sound", new Vector2(20, -4), Anchor.TopLeft, ToggleSound);
-        muteSlash = Box(sound, Vector2.zero, new Vector2(88, 9), new Color(.95f, .2f, .15f));
-        muteSlash.GetComponent<Image>().sprite = null; muteSlash.transform.localRotation = Quaternion.Euler(0, 0, 45f);
+        Title(menu, new Vector2(0, -150), Anchor.Top);
+        Art(menu, "UI/pirate-escape", new Vector2(0, -315), Anchor.Top);
+        var record = ThemePanel(menu, new Vector2(0, -385), new Vector2(430, 84), Anchor.Top, pillSprite);
+        Heading(record, "REKOR", 38, new Vector2(-95, 2), new Vector2(200, 70), Anchor.Center, Gold, InkNavy, false);
+        bestMenu = Heading(record, "0", 44, new Vector2(95, 2), new Vector2(200, 70), Anchor.Center, Color.white, InkNavy, false);
 
-        Title(menu, new Vector2(0, -106), Anchor.Top);
-        Art(menu, "UI/pirate-escape", new Vector2(0, -271), Anchor.Top);
-
-        var record = ArtPill(menu, "UI/pill-record", new Vector2(0, -345), 446, 89, Anchor.Top, 54, 54);
-        Art(record, "UI/rekor", new Vector2(-105, 0), Anchor.Center);
-        bestMenu = Label(record, "0", 46, new Vector2(112, 0), new Vector2(220, 70), Anchor.Center, Cream);
-
-        playButton = (RectTransform)ArtButton(menu, "UI/oyna", new Vector2(0, 228), Anchor.Bottom, () => { game.Audio?.Click(); game.BeginRun(); }).transform;
-        ArtButton(menu, "UI/gelistir", new Vector2(-205, 66), Anchor.Bottom, () => Show(shop));
-        ArtButton(menu, "UI/ayarlar", new Vector2(205, 66), Anchor.Bottom, () => Show(settings));
-        TextButton(menu, "MARKET", new Vector2(-24, -450), new Vector2(240, 96), Anchor.TopRight, MarketRed, 44, OpenMarket);
+        playButton = (RectTransform)ThemeButton(menu, "OYNA", new Vector2(0, 290), new Vector2(660, 196), Anchor.Bottom, Look.Gold, 104, () => { game.Audio?.Click(); game.BeginRun(); }, "play").transform.parent;
+        ThemeButton(menu, "MARKET", new Vector2(0, 128), new Vector2(520, 132), Anchor.Bottom, Look.Teal, 60, OpenMarket, "cart");
     }
 
     void ToggleSound()
@@ -215,16 +209,24 @@ public sealed partial class RunnerUI : MonoBehaviour
         shadow.effectColor = new Color(0, .03f, .07f, .7f); shadow.effectDistance = new Vector2(3f, -4f);
     }
 
+    (Image, RectTransform) soundSwitch, musicSwitch, pauseSoundSwitch, pauseMusicSwitch;
+
     void BuildSettings()
     {
         settings = Group("Settings");
-        Box(settings, Vector2.zero, new Vector2(2400, 3000), new Color(0, .03f, .07f, .72f), Anchor.Center).GetComponent<Image>().sprite = null;
-        var card = Box(settings, new Vector2(0, 60), new Vector2(820, 620), Panel, Anchor.Center);
-        Label(card, "SETTINGS", 84, new Vector2(0, 220), new Vector2(780, 110), Anchor.Center);
-        musicLabel = TextButton(card, "MUSIC ON", new Vector2(0, 60), new Vector2(620, 130), Anchor.Center, Teal, 52, () => { RunnerSave.Music = !RunnerSave.Music; RunnerSave.Save(); game.Audio?.Click(); });
-        sfxLabel = TextButton(card, "SOUND ON", new Vector2(0, -100), new Vector2(620, 130), Anchor.Center, Teal, 52, () => { RunnerSave.Sfx = !RunnerSave.Sfx; RunnerSave.Save(); game.Audio?.Click(); });
-        TextButton(settings, "BACK", new Vector2(0, -400), new Vector2(480, 130), Anchor.Center, Orange, 56, () => Show(menu));
+        NavyBackdrop(settings, .8f);
+        var card = ThemePanel(settings, new Vector2(0, 40), new Vector2(820, 620), Anchor.Center);
+        Sign(settings, "AYARLAR", new Vector2(0, 390), new Vector2(520, 130), Anchor.Center, 68);
+        soundSwitch = Switch(card, "SES", "sound", new Vector2(0, 90), Anchor.Center, ToggleSfx);
+        musicSwitch = Switch(card, "MÜZİK", "music", new Vector2(0, -40), Anchor.Center, ToggleMusic);
+        ThemeButton(card, "GERİ", new Vector2(0, -210), new Vector2(460, 124), Anchor.Center, Look.Teal, 56, () => Show(menu), "back");
+        // kept for the per-frame refresh, which still writes them
+        musicLabel = Label(card, "", 10, new Vector2(4000, 0), Vector2.one, Anchor.Center);
+        sfxLabel = Label(card, "", 10, new Vector2(4000, 0), Vector2.one, Anchor.Center);
     }
+
+    void ToggleSfx() { RunnerSave.Sfx = !RunnerSave.Sfx; RunnerSave.Save(); }
+    void ToggleMusic() { RunnerSave.Music = !RunnerSave.Music; RunnerSave.Save(); }
 
     // Shown while the first frame prepares every model; on a restart nothing needs preparing and it never appears.
     void BuildLoading()
@@ -289,61 +291,55 @@ public sealed partial class RunnerUI : MonoBehaviour
         Present(loading, fill < 1f);
     }
 
-    void BuildShop()
-    {
-        shop = Group("Upgrade shop");
-        Box(shop, Vector2.zero, new Vector2(2400, 3000), new Color(0, .03f, .07f, .82f), Anchor.Center).GetComponent<Image>().sprite = null;
-        Label(shop, "UPGRADES", 96, new Vector2(0, -160), new Vector2(900, 120), Anchor.Top);
-        bankShop = Label(shop, "COINS 0", 54, new Vector2(0, -270), new Vector2(900, 70), Anchor.Top, Gold);
-        foreach (RunnerSave.Upgrade u in Enum.GetValues(typeof(RunnerSave.Upgrade)))
-        {
-            int i = (int)u;
-            var row = Box(shop, new Vector2(0, -400 - i * 280), new Vector2(940, 250), Panel, Anchor.Top);
-            Label(row, RunnerSave.UpgradeNames[i], 50, new Vector2(-150, 70), new Vector2(600, 64), Anchor.Center).alignment = TextAnchor.MiddleLeft;
-            var infoText = Label(row, "", 34, new Vector2(-150, 10), new Vector2(600, 50), Anchor.Center, new Color(1, 1, 1, .8f));
-            infoText.alignment = TextAnchor.MiddleLeft;
-            var pips = new Image[RunnerSave.MaxLevel];
-            for (int p = 0; p < pips.Length; p++) pips[p] = Box(row, new Vector2(-420 + p * 70, -70), new Vector2(56, 34), Color.white).GetComponent<Image>();
-            var costText = TextButton(row, "", new Vector2(300, -20), new Vector2(270, 130), Anchor.Center, Orange, 44, () =>
-            {
-                if (RunnerSave.TryBuy(u)) game.Audio?.Buy(); else game.Audio?.Stumble();
-            });
-            shopRows.Add((u, infoText, costText, pips, costText.GetComponentInParent<Button>(true)));   // (true): the shop is still hidden here
-        }
-        TextButton(shop, "BACK", new Vector2(0, 140), new Vector2(480, 130), Anchor.Bottom, Teal, 56, () => Show(menu));
-    }
-
     void BuildPause()
     {
         pause = Group("Pause");
-        Box(pause, Vector2.zero, new Vector2(2400, 3000), new Color(0, .03f, .07f, .6f), Anchor.Center).GetComponent<Image>().sprite = null;
-        Label(pause, "PAUSED", 110, new Vector2(0, 260), new Vector2(900, 140), Anchor.Center);
-        TextButton(pause, "RESUME", new Vector2(0, 40), new Vector2(560, 150), Anchor.Center, Orange, 70, () => game.TogglePause());
-        TextButton(pause, "MAIN MENU", new Vector2(0, -150), new Vector2(560, 130), Anchor.Center, Teal, 54, () => AfterCurtain(() => game.Restart(true)));
+        NavyBackdrop(pause, .7f);
+        var card = ThemePanel(pause, new Vector2(0, -40), new Vector2(820, 900), Anchor.Center);
+        Heading(card, "DURAKLATILDI", 92, new Vector2(0, 330), new Vector2(780, 120), Anchor.Center, Color.white, InkNavy);
+        ThemeButton(card, "DEVAM ET", new Vector2(0, 160), new Vector2(660, 150), Anchor.Center, Look.Gold, 66, () => game.TogglePause(), "play");
+        ThemeButton(card, "YENİDEN BAŞLA", new Vector2(0, 5), new Vector2(660, 124), Anchor.Center, Look.Teal, 52, () => AfterCurtain(() => game.Restart(false)), "restart");
+        ThemeButton(card, "ANA EKRAN", new Vector2(0, -135), new Vector2(660, 124), Anchor.Center, Look.Teal, 52, () => AfterCurtain(() => game.Restart(true)), "home");
+        Box(card, new Vector2(0, -232), new Vector2(700, 4), new Color(Rim.r, Rim.g, Rim.b, .4f)).GetComponent<Image>().sprite = solid;
+        pauseSoundSwitch = Switch(card, "SES", "sound", new Vector2(-185, -330), Anchor.Center, ToggleSfx);
+        pauseMusicSwitch = Switch(card, "MÜZİK", "music", new Vector2(185, -330), Anchor.Center, ToggleMusic);
     }
 
     void BuildOver()
     {
         over = Group("Game over");
-        Box(over, Vector2.zero, new Vector2(2400, 3000), new Color(0, .03f, .07f, .55f), Anchor.Center).GetComponent<Image>().sprite = null;
-        overTitle = Label(over, "CRASHED!", 120, new Vector2(0, 560), new Vector2(1000, 150), Anchor.Center);
-        var card = Box(over, new Vector2(0, 260), new Vector2(820, 360), Panel, Anchor.Center);
-        Label(card, "SCORE", 40, new Vector2(0, 130), new Vector2(700, 50), Anchor.Center, new Color(1, 1, 1, .7f));
-        overScore = Label(card, "0", 110, new Vector2(0, 40), new Vector2(780, 130), Anchor.Center);
-        overBest = Label(card, "BEST 0", 46, new Vector2(0, -70), new Vector2(780, 60), Anchor.Center, Gold);
-        overCoins = Label(card, "+0 COINS", 40, new Vector2(0, -136), new Vector2(780, 56), Anchor.Center);
-        continueLabel = TextButton(over, "CONTINUE", new Vector2(0, -70), new Vector2(700, 160), Anchor.Center, new Color(.15f, .7f, .3f), 56, () => game.Revive());
+        NavyBackdrop(over, .62f);
+        overTitle = Sign(over, "KOŞU BİTTİ", new Vector2(0, 640), new Vector2(660, 150), Anchor.Center, 80);
+        var card = ThemePanel(over, new Vector2(0, 330), new Vector2(860, 400), Anchor.Center);
+        Text Row(string name, float y, Color color, int size)
+        {
+            Heading(card, name, 46, new Vector2(-200, y), new Vector2(400, 70), Anchor.Center, color, InkNavy, false).alignment = TextAnchor.MiddleLeft;
+            var value = Heading(card, "0", size, new Vector2(200, y), new Vector2(400, 90), Anchor.Center, Color.white, InkNavy);
+            value.alignment = TextAnchor.MiddleRight;
+            return value;
+        }
+        overScore = Row("SKOR", 110, Color.white, 86);
+        overBest = Row("REKOR", -5, Gold, 56);
+        overCoins = Row("KAZANILAN ALTIN", -115, Color.white, 56);
+        CoinIcon(card, new Vector2(150, -115), 58);
+        foreach (float y in new[] { 55f, -60f }) Box(card, new Vector2(0, y), new Vector2(780, 3), new Color(Rim.r, Rim.g, Rim.b, .35f)).GetComponent<Image>().sprite = solid;
+
+        continueLabel = ThemeButton(over, "100 ALTINLA DEVAM", new Vector2(0, -20), new Vector2(760, 170), Anchor.Center, Look.Gold, 58, () => game.Revive());
         continueButton = continueLabel.transform.parent.gameObject;
-        continueBar = Box(continueButton, new Vector2(0, -62), new Vector2(640, 14), Color.white).GetComponent<Image>();
+        CoinIcon(continueButton, new Vector2(-322, 6), 70);
+        continueLabel.rectTransform.anchoredPosition = new Vector2(34, 4);
+        continueBar = Box(continueButton, new Vector2(0, -60), new Vector2(620, 12), Ink).GetComponent<Image>();
         continueBar.sprite = solid; continueBar.type = Image.Type.Filled; continueBar.fillMethod = Image.FillMethod.Horizontal;
-        TextButton(over, "PLAY AGAIN", new Vector2(0, -280), new Vector2(620, 150), Anchor.Center, Orange, 66, () => AfterCurtain(() => game.Restart(false)));
-        TextButton(over, "MENU", new Vector2(0, -450), new Vector2(420, 120), Anchor.Center, Teal, 50, () => AfterCurtain(() => game.Restart(true)));
+        ThemeButton(over, "TEKRAR OYNA", new Vector2(0, -220), new Vector2(680, 140), Anchor.Center, Look.Teal, 62, () => AfterCurtain(() => game.Restart(false)), "restart");
+        var home = ButtonAt(over, new Vector2(0, -395), new Vector2(140, 130), Anchor.Center, "", Color.white, () => AfterCurtain(() => game.Restart(true)));
+        home.GetComponent<Image>().sprite = tealButton;
+        IconImage(home, "home", new Vector2(0, 4), new Vector2(72, 72), Color.white);
     }
 
     // ---------- per frame ----------
 
     GameObject shown;
-    void Show(GameObject panel) { showShop = panel == shop; showSettings = panel == settings; showMarket = panel == market; game.Audio?.Click(); }
+    void Show(GameObject panel) { showShop = panel == shop; showSettings = panel == settings; showMarket = panel == market; showMissions = panel == missions; showChests = panel == chests; game.Audio?.Click(); }
 
     void Update()
     {
@@ -353,32 +349,34 @@ public sealed partial class RunnerUI : MonoBehaviour
         bool inMenu = state == JetskiRunnerGame.RunState.Menu;
         game.Audio?.SetMenu(inMenu);
         UpdateTransitions();
-        Present(menu, inMenu && !showShop && !showSettings && !showMarket);
+        Present(menu, inMenu && !showSettings && !showMarket && !showMissions && !showChests);
+        Present(missions, inMenu && showMissions);
+        Present(chests, inMenu && showChests);
         Present(market, inMenu && showMarket);
         UpdateMarket();
-        Present(shop, inMenu && showShop);
         Present(settings, inMenu && showSettings);
         Present(hud, !inMenu && state != JetskiRunnerGame.RunState.Intro);
         Present(pause, game.Paused && !game.Crashed);
         Present(over, game.Crashed && game.OverTime > 1.1f);
 
+        RefreshSwitch(soundSwitch, RunnerSave.Sfx); RefreshSwitch(musicSwitch, RunnerSave.Music);
+        RefreshSwitch(pauseSoundSwitch, RunnerSave.Sfx); RefreshSwitch(pauseMusicSwitch, RunnerSave.Music);
         if (inMenu)
         {
             bestMenu.text = RunnerSave.Best.ToString("N0");
-            muteSlash.SetActive(!RunnerSave.Music && !RunnerSave.Sfx);
             bankMenu.text = RunnerSave.Bank.ToString("N0");
             playButton.localScale = Vector3.one * (1f + Mathf.Sin(Time.unscaledTime * 3.2f) * .025f);
             musicLabel.text = RunnerSave.Music ? "MUSIC ON" : "MUSIC OFF";
             sfxLabel.text = RunnerSave.Sfx ? "SOUND ON" : "SOUND OFF";
-            if (!loading.activeSelf && !showShop && !showSettings && !showMarket && (Input.GetKeyDown(KeyCode.Space) || Input.GetKeyDown(KeyCode.Return))) game.BeginRun();
-            if (shop.activeSelf) RefreshShop();
+            RefreshRewards();
+            if (!loading.activeSelf && !showSettings && !showMarket && !showMissions && !showChests && (Input.GetKeyDown(KeyCode.Space) || Input.GetKeyDown(KeyCode.Return))) game.BeginRun();
             return;
         }
 
         bannerBack.transform.localScale = Vector3.one * Mathf.Lerp(1f, BannerPop, Mathf.InverseLerp(BannerPopFrom, BannerPopTo, game.BannerTime));
         score.text = game.Score.ToString("N0");
         multiplier.text = "x" + game.Multiplier;
-        distance.text = Mathf.FloorToInt(game.DistanceTravelled).ToString("N0") + " m";
+        distance.text = Mathf.FloorToInt(game.DistanceTravelled).ToString("N0") + " M";
         coinCount.text = game.RunCoins.ToString("N0");
 
         var p = game.ActivePowers;
@@ -401,34 +399,19 @@ public sealed partial class RunnerUI : MonoBehaviour
 
         if (over.activeSelf)
         {
-            overTitle.text = game.Caught ? "CAUGHT!" : "CRASHED!";
+            overTitle.text = game.Caught ? "YAKALANDIN!" : "KOŞU BİTTİ";
             overScore.text = game.Score.ToString("N0");
-            overBest.text = game.NewBest ? "NEW BEST!" : "BEST  " + RunnerSave.Best.ToString("N0");
-            overCoins.text = "+" + game.RunCoins + " COINS   (BANK " + RunnerSave.Bank.ToString("N0") + ")";
+            overBest.text = game.NewBest ? "YENİ REKOR!" : RunnerSave.Best.ToString("N0");
+            overCoins.text = game.RunCoins.ToString("N0");
             bool canContinue = game.CanRevive && game.OverTime < JetskiRunnerGame.ReviveWindow + 1.1f;
             continueButton.SetActive(canContinue);
             if (canContinue)
             {
-                continueLabel.text = "CONTINUE  -  " + game.ReviveCost + " COINS";
+                continueLabel.text = game.ReviveCost.ToString("N0") + " ALTINLA DEVAM";
                 continueBar.fillAmount = 1f - (game.OverTime - 1.1f) / JetskiRunnerGame.ReviveWindow;
             }
         }
     }
-
-    void RefreshShop()
-    {
-        bankShop.text = "COINS  " + RunnerSave.Bank.ToString("N0");
-        foreach (var r in shopRows)
-        {
-            int lvl = RunnerSave.Level(r.u), cost = RunnerSave.NextCost(r.u);
-            float now = RunnerSave.Duration(r.u);
-            r.info.text = cost < 0 ? $"{now:0.#} s  (max)" : $"{now:0.#} s  ->  {now + Step(r.u):0.#} s";
-            for (int i = 0; i < r.pips.Length; i++) r.pips[i].color = i < lvl ? Gold : new Color(1, 1, 1, .18f);
-            r.cost.text = cost < 0 ? "MAX" : cost.ToString("N0");
-            r.buy.interactable = cost >= 0 && RunnerSave.Bank >= cost;
-        }
-    }
-    static float Step(RunnerSave.Upgrade u) => u == RunnerSave.Upgrade.DoubleCoins ? 2.5f : u == RunnerSave.Upgrade.Boost ? .7f : 2f;
 
     // ---------- widgets ----------
 

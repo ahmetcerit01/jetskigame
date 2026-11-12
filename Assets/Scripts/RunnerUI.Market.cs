@@ -13,7 +13,7 @@ public sealed partial class RunnerUI
 
     GameObject market;
     Text marketTitle, marketBank, marketName, marketAction;
-    Image marketActionBack, marketActionEdge, jetskiTab, pirateTab;
+    Image marketActionBack, marketActionEdge;
     bool showMarket, marketJetskis = true, marketReady;
     int marketShown;
     readonly Image[][] statBars = new Image[3][];
@@ -36,37 +36,70 @@ public sealed partial class RunnerUI
         return outer;
     }
 
+    // Page 0 is the power-up upgrades, 1 the jetskis, 2 the pirates.
+    int marketPage;
+    GameObject marketUpgrades, marketItems;
+    readonly Image[] marketTabs = new Image[3];
+    readonly Text[] marketTabLabels = new Text[3];
+    readonly List<(RunnerSave.Upgrade u, Text level, Image[] pips, Text price, Image button)> upgradeCards = new();
+    static readonly string[] UpgradeTitles = { "MIKNATIS", "KALKAN", "ÇİFT ALTIN", "TURBO" };
+
     void BuildMarket()
     {
         market = Group("Market");
+        NavyBackdrop(market, 1f);
+        var back = ButtonAt(market, new Vector2(28, -28), new Vector2(116, 116), Anchor.TopLeft, "", Color.white, () => Show(menu));
+        back.GetComponent<Image>().sprite = tealButton;
+        IconImage(back, "back", new Vector2(0, 4), new Vector2(62, 62), Color.white);
+        marketBank = CoinPill(market, new Vector2(-28, -40), Anchor.TopRight, 330);
+        marketTitle = Sign(market, "MARKET", new Vector2(0, -180), new Vector2(540, 136), Anchor.Top, 78);
+        string[] tabs = { "Yükseltme", "Jetski", "Karakter" };
+        for (int i = 0; i < 3; i++)
+        {
+            int page = i;
+            marketTabLabels[i] = ThemeButton(market, tabs[i], new Vector2((i - 1) * 330, -340), new Vector2(316, 100), Anchor.Top, Look.Navy, 44, () => SetMarketPage(page));
+            marketTabs[i] = marketTabLabels[i].transform.parent.GetComponent<Image>();
+        }
 
-        // painted backdrop, placed so its round platform sits above the name plank; plain deck continues below it
-        var deck = Box(market, Vector2.zero, new Vector2(2400, 700), new Color(.72f, .4f, .18f), Anchor.Bottom);
-        deck.GetComponent<Image>().sprite = null;
+        // ---- upgrades: four cards, two by two
+        marketUpgrades = new GameObject("Upgrades", typeof(RectTransform));
+        Place(marketUpgrades, market, Vector2.zero, Vector2.zero, Anchor.Center);
+        var upgradesRect = (RectTransform)marketUpgrades.transform; upgradesRect.anchorMin = Vector2.zero; upgradesRect.anchorMax = Vector2.one; upgradesRect.offsetMin = upgradesRect.offsetMax = Vector2.zero;
+        foreach (RunnerSave.Upgrade u in System.Enum.GetValues(typeof(RunnerSave.Upgrade)))
+        {
+            int i = (int)u;
+            var card = ThemePanel(marketUpgrades, new Vector2((i % 2 == 0 ? -1 : 1) * 248, -480 - i / 2 * 640), new Vector2(476, 616), Anchor.Top, cardSprite);
+            Heading(card, UpgradeTitles[i], 54, new Vector2(0, 250), new Vector2(440, 70), Anchor.Center, Color.white, InkNavy);
+            var iconObject = new GameObject("Icon", typeof(RectTransform), typeof(RawImage));
+            Place(iconObject, card, new Vector2(0, 50), new Vector2(300, 300), Anchor.Center);
+            var raw = iconObject.GetComponent<RawImage>(); raw.raycastTarget = false; raw.texture = game.UpgradeIcon(u);
+            var level = Heading(card, "", 36, new Vector2(0, -130), new Vector2(440, 50), Anchor.Center, Color.white, InkNavy, false);
+            var pips = new Image[RunnerSave.MaxLevel];
+            for (int p = 0; p < pips.Length; p++) pips[p] = Box(card, new Vector2((p - 2) * 66, -180), new Vector2(56, 22), Rim).GetComponent<Image>();
+            var upgrade = u;
+            var price = ThemeButton(card, "", new Vector2(0, -250), new Vector2(380, 104), Anchor.Center, Look.Gold, 50, () => { if (RunnerSave.TryBuy(upgrade)) game.Audio?.Buy(); else game.Audio?.Stumble(); });
+            CoinIcon(price.transform.parent.gameObject, new Vector2(-120, 4), 58);
+            price.rectTransform.anchoredPosition = new Vector2(32, 4);
+            upgradeCards.Add((u, level, pips, price, price.transform.parent.GetComponent<Image>()));
+        }
+
+        // ---- jetskis and pirates: a framed 3D preview over the painted sea, name board, stats, cards, buy button
+        marketItems = new GameObject("Items", typeof(RectTransform));
+        Place(marketItems, market, Vector2.zero, Vector2.zero, Anchor.Center);
+        var itemsRect = (RectTransform)marketItems.transform; itemsRect.anchorMin = Vector2.zero; itemsRect.anchorMax = Vector2.one; itemsRect.offsetMin = itemsRect.offsetMax = Vector2.zero;
+        var frame = ThemePanel(marketItems, new Vector2(0, -420), new Vector2(980, 700), Anchor.Top);
+        var window = Box(frame, Vector2.zero, new Vector2(956, 676), Color.white);
+        window.GetComponent<Image>().sprite = rounded; window.AddComponent<RectMask2D>();
         var backdrop = new GameObject("Backdrop", typeof(RectTransform), typeof(RawImage));
         backdropRect = (RectTransform)backdrop.transform;
-        backdropRect.SetParent(market.transform, false);
-        backdropRect.anchorMin = backdropRect.anchorMax = backdropRect.pivot = new Vector2(.5f, 1f);
-        backdropRect.anchoredPosition = new Vector2(0, 60); backdropRect.sizeDelta = new Vector2(1180, 1564);
+        backdropRect.SetParent(window.transform, false);
+        backdropRect.anchorMin = backdropRect.anchorMax = backdropRect.pivot = new Vector2(.5f, .5f);
+        backdropRect.anchoredPosition = new Vector2(0, -260); backdropRect.sizeDelta = new Vector2(1180, 1564);
         var backdropImage = backdrop.GetComponent<RawImage>();
         backdropImage.texture = Resources.Load<Texture2D>("UI/market-bg"); backdropImage.raycastTarget = false;
 
-        var back = ButtonAt(market, new Vector2(30, -24), new Vector2(104, 104), Anchor.TopLeft, "<", MarketBlue, () => Show(menu));
-        Label(back, "<", 66, Vector2.zero, new Vector2(100, 100), Anchor.Center);
-        var coins = ArtPill(market, "UI/pill-coins", new Vector2(-24, -24), 240, 80, Anchor.TopRight, 96, 24);
-        marketBank = Label(coins, "0", 46, new Vector2(30, 0), new Vector2(190, 80), Anchor.Center, Cream);
-        marketBank.alignment = TextAnchor.MiddleRight;
-
-        // hanging wooden sign
-        foreach (float x in new[] { -220f, 220f }) Box(market, new Vector2(x, -128), new Vector2(18, 44), MarketWoodDark, Anchor.Top);
-        var sign = Framed(market, new Vector2(0, -160), new Vector2(660, 124), MarketWoodDark, MarketWoodLight, Anchor.Top);
-        marketTitle = Label(sign, "", 64, Vector2.zero, new Vector2(630, 110), Anchor.Center, Cream);
-
         var view = new GameObject("Preview", typeof(RectTransform), typeof(RawImage));
-        var rt = (RectTransform)view.transform;
-        rt.SetParent(market.transform, false);
-        rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(.5f, 1f);
-        rt.anchoredPosition = new Vector2(0, -290); rt.sizeDelta = new Vector2(860, 860);
+        Place(view, window, new Vector2(0, 20), new Vector2(760, 760), Anchor.Center);
         stageImage = view.GetComponent<RawImage>();
         // the model only turns when the player drags it
         var drag = view.AddComponent<EventTrigger>();
@@ -75,62 +108,80 @@ public sealed partial class RunnerUI
         drag.triggers.Add(dragEntry);
         foreach (int step in new[] { -1, 1 })
         {
-            var arrow = ButtonAt(market, new Vector2(step * 375, -640), new Vector2(96, 150), Anchor.Top, step < 0 ? "<" : ">", Gold, () => StepMarket(step));
-            Label(arrow, step < 0 ? "<" : ">", 72, Vector2.zero, new Vector2(90, 140), Anchor.Center, MarketWoodDark);
+            var arrow = ButtonAt(frame, new Vector2(step * 420, 0), new Vector2(92, 140), Anchor.Center, "", Color.white, () => StepMarket(step));
+            arrow.GetComponent<Image>().sprite = goldButton;
+            var icon = IconImage(arrow, "play", new Vector2(0, 4), new Vector2(48, 48), Ink);
+            if (step < 0) icon.transform.localScale = new Vector3(-1, 1, 1);
         }
+        marketName = Sign(marketItems, "", new Vector2(0, -1062), new Vector2(560, 116), Anchor.Top, 60);
 
-        var plank = Framed(market, new Vector2(0, -1120), new Vector2(620, 104), MarketWoodDark, MarketWoodLight, Anchor.Top);
-        marketName = Label(plank, "", 50, Vector2.zero, new Vector2(590, 90), Anchor.Center, Cream);
-
-        var panel = Framed(market, new Vector2(0, -1236), new Vector2(780, 250), new Color(.6f, .82f, .98f), MarketBlue, Anchor.Top);
+        var panel = ThemePanel(marketItems, new Vector2(0, -1196), new Vector2(780, 176), Anchor.Top, cardSprite);
         for (int s = 0; s < 3; s++)
         {
-            float y = 68 - s * 68;
-            statLabels[s] = Label(panel, "", 38, new Vector2(-235, y), new Vector2(250, 60), Anchor.Center, Cream);
+            float y = 50 - s * 50;
+            statLabels[s] = Heading(panel, "", 36, new Vector2(-235, y), new Vector2(250, 56), Anchor.Center, Color.white, InkNavy, false);
             statLabels[s].alignment = TextAnchor.MiddleLeft;
             statBars[s] = new Image[StatCells];
-            for (int i = 0; i < StatCells; i++) statBars[s][i] = Box(panel, new Vector2(-70 + i * 44, y), new Vector2(38, 38), Color.white).GetComponent<Image>();
+            for (int i = 0; i < StatCells; i++) statBars[s][i] = Box(panel, new Vector2(-70 + i * 44, y), new Vector2(34, 26), Color.white).GetComponent<Image>();
         }
-
-        var action = ButtonAt(market, new Vector2(0, 350), new Vector2(580, 128), Anchor.Bottom, "", MarketGreenDark, MarketAction);
-        marketActionEdge = action.GetComponent<Image>();
-        marketActionBack = Box(action, new Vector2(0, 5), new Vector2(556, 104), MarketGreen).GetComponent<Image>();
-        marketActionBack.raycastTarget = false;
-        marketAction = Label(action, "", 56, new Vector2(0, 5), new Vector2(540, 100), Anchor.Center, Color.white);
 
         int cards = Mathf.Max(RunnerCatalog.Jetskis.Length, RunnerCatalog.Pirates.Length);
         for (int i = 0; i < cards; i++)
         {
             int index = i;
-            var card = ButtonAt(market, new Vector2((i - (cards - 1) * .5f) * (CardWidth + CardGap), 160), new Vector2(CardWidth, 168), Anchor.Bottom, "", MarketWoodDark, () => { marketShown = index; game.Audio?.Click(); RefreshMarket(); });
-            Box(card, Vector2.zero, new Vector2(CardWidth - 14, 154), MarketBlueDeep).GetComponent<Image>().raycastTarget = false;
+            var card = ButtonAt(marketItems, new Vector2((i - (cards - 1) * .5f) * (CardWidth + CardGap), 296), new Vector2(CardWidth, 168), Anchor.Bottom, "", Color.white, () => { marketShown = index; game.Audio?.Click(); RefreshMarket(); });
+            var cardImage = card.GetComponent<Image>(); cardImage.sprite = cardSprite; cardImage.type = Image.Type.Sliced;
             var iconObject = new GameObject("Icon", typeof(RectTransform), typeof(RawImage));
             var iconRect = (RectTransform)iconObject.transform;
             iconRect.SetParent(card.transform, false);
             iconRect.anchoredPosition = new Vector2(0, 12); iconRect.sizeDelta = new Vector2(124, 124);
             var icon = iconObject.GetComponent<RawImage>(); icon.raycastTarget = false;
-            var price = Label(card, "", 24, new Vector2(0, -60), new Vector2(CardWidth - 8, 34), Anchor.Center, Gold);
-            var check = Box(card, new Vector2(52, 66), new Vector2(46, 46), MarketGreen);
-            Label(check, "OK", 20, Vector2.zero, new Vector2(46, 46), Anchor.Center);
-            check.GetComponent<Image>().raycastTarget = false;
-            marketCards.Add((card, check, price, icon, card.GetComponent<Image>()));
+            var price = Heading(card, "", 24, new Vector2(0, -62), new Vector2(CardWidth - 8, 34), Anchor.Center, Gold, InkNavy, false);
+            var check = Box(card, new Vector2(48, 62), new Vector2(46, 46), MarketGreen);
+            check.GetComponent<Image>().sprite = circle;
+            IconImage(check, "check", Vector2.zero, new Vector2(30, 30), Color.white);
+            marketCards.Add((card, check, price, icon, cardImage));
         }
 
-        var charactersTab = ButtonAt(market, new Vector2(-215, 30), new Vector2(410, 112), Anchor.Bottom, "", MarketBlue, () => SetMarketTab(false));
-        pirateTab = charactersTab.GetComponent<Image>();
-        Label(charactersTab, "KARAKTERLER", 40, Vector2.zero, new Vector2(400, 104), Anchor.Center);
-        var jetskisTab = ButtonAt(market, new Vector2(215, 30), new Vector2(410, 112), Anchor.Bottom, "", Gold, () => SetMarketTab(true));
-        jetskiTab = jetskisTab.GetComponent<Image>();
-        Label(jetskisTab, "JET SKI'LER", 40, Vector2.zero, new Vector2(400, 104), Anchor.Center);
+        marketAction = ThemeButton(marketItems, "", new Vector2(0, 120), new Vector2(720, 150), Anchor.Bottom, Look.Gold, 62, MarketAction);
+        marketActionBack = marketAction.transform.parent.GetComponent<Image>();
+        marketActionEdge = marketActionBack;
     }
 
     void OpenMarket()
     {
         if (!marketReady) BuildStage();
         stage.gameObject.SetActive(true);
-        marketShown = marketJetskis ? RunnerCatalog.SelectedJetski : RunnerCatalog.SelectedPirate;
-        RefreshMarket();
+        SetMarketPage(marketPage);
         Show(market);
+    }
+
+    void SetMarketPage(int page)
+    {
+        marketPage = page;
+        marketUpgrades.SetActive(page == 0);
+        marketItems.SetActive(page != 0);
+        for (int i = 0; i < 3; i++)
+        {
+            marketTabs[i].sprite = i == page ? goldButton : navyButton;
+            marketTabLabels[i].color = i == page ? Ink : Color.white;
+            marketTabLabels[i].GetComponent<Outline>().effectColor = i == page ? LookOutline(Look.Gold) : InkNavy;
+        }
+        if (page != 0) { marketJetskis = page == 1; marketShown = marketJetskis ? RunnerCatalog.SelectedJetski : RunnerCatalog.SelectedPirate; }
+        game.Audio?.Click();
+        RefreshMarket();
+    }
+
+    void RefreshUpgrades()
+    {
+        foreach (var c in upgradeCards)
+        {
+            int lvl = RunnerSave.Level(c.u), cost = RunnerSave.NextCost(c.u);
+            c.level.text = "Seviye " + lvl + " / " + RunnerSave.MaxLevel;
+            for (int i = 0; i < c.pips.Length; i++) c.pips[i].color = i < lvl ? Rim : new Color(1, 1, 1, .14f);
+            c.price.text = cost < 0 ? "MAKS" : cost.ToString("N0");
+            c.button.sprite = cost >= 0 && RunnerSave.Bank < cost ? greyButton : goldButton;
+        }
     }
 
     void BuildStage()
@@ -295,14 +346,6 @@ public sealed partial class RunnerUI
         }
     }
 
-    void SetMarketTab(bool jetskis)
-    {
-        marketJetskis = jetskis;
-        marketShown = jetskis ? RunnerCatalog.SelectedJetski : RunnerCatalog.SelectedPirate;
-        game.Audio?.Click();
-        RefreshMarket();
-    }
-
     void StepMarket(int step)
     {
         int count = marketJetskis ? RunnerCatalog.Jetskis.Length : RunnerCatalog.Pirates.Length;
@@ -329,13 +372,12 @@ public sealed partial class RunnerUI
 
     void RefreshMarket()
     {
+        RefreshUpgrades();
+        if (marketPage == 0) return;
         int count = marketJetskis ? RunnerCatalog.Jetskis.Length : RunnerCatalog.Pirates.Length;
-        marketTitle.text = marketJetskis ? "JET SKI'LER" : "KARAKTERLER";
         marketName.text = marketJetskis ? RunnerCatalog.Jetskis[marketShown].Name : RunnerCatalog.Pirates[marketShown].Name;
         // jetskis float on the sea: zoomed in, the backdrop's platform goes behind the panels; pirates stand on it
         backdropRect.sizeDelta = marketJetskis ? new Vector2(1500, 1989) : new Vector2(1180, 1564);
-        jetskiTab.color = marketJetskis ? Gold : MarketBlue;
-        pirateTab.color = marketJetskis ? MarketBlue : Gold;
 
         string[] labels = marketJetskis ? new[] { "Hız", "Kontrol", "Takviye" } : new[] { "Hız", "Kontrol", "Bonus" };
         int[] values;
@@ -344,15 +386,15 @@ public sealed partial class RunnerUI
         for (int s = 0; s < 3; s++)
         {
             statLabels[s].text = labels[s];
-            for (int i = 0; i < StatCells; i++) statBars[s][i].color = i < values[s] ? MarketGreen : MarketCellOff;
+            for (int i = 0; i < StatCells; i++) statBars[s][i].color = i < values[s] ? Rim : new Color(1, 1, 1, .14f);
         }
 
         bool owned = RunnerSave.Owns(MarketKind, marketShown);
         bool chosen = owned && (marketJetskis ? RunnerCatalog.SelectedJetski : RunnerCatalog.SelectedPirate) == marketShown;
-        marketAction.text = chosen ? "SEÇİLDİ" : owned ? "SEÇ" : ShownPrice.ToString("N0") + " COIN";
+        marketAction.text = chosen ? (marketJetskis ? "SEÇİLDİ" : "KUŞANILDI") : owned ? (marketJetskis ? "SEÇ" : "KUŞAN") : ShownPrice.ToString("N0") + " ALTIN";
         bool cannotPay = !owned && RunnerSave.Bank < ShownPrice;
-        marketActionBack.color = cannotPay ? new Color(.5f, .5f, .5f) : MarketGreen;
-        marketActionEdge.color = cannotPay ? new Color(.3f, .3f, .3f) : MarketGreenDark;
+        marketActionBack.sprite = cannotPay ? greyButton : chosen ? tealButton : goldButton;
+        marketAction.color = cannotPay || chosen ? Color.white : Ink;
 
         var icons = marketJetskis ? jetskiIcons : pirateIcons;
         for (int i = 0; i < marketCards.Count; i++)
@@ -365,7 +407,7 @@ public sealed partial class RunnerUI
             card.price.text = has ? "" : price.ToString("N0");
             card.check.SetActive((marketJetskis ? RunnerCatalog.SelectedJetski : RunnerCatalog.SelectedPirate) == i);
             card.icon.texture = icons != null ? icons[i] : null;
-            card.edge.color = i == marketShown ? Gold : MarketWoodDark;
+            card.edge.color = i == marketShown ? new Color(1f, .85f, .3f) : Color.white;
         }
         if (marketReady) ShowOnStage(marketJetskis, marketShown);
     }
@@ -377,6 +419,8 @@ public sealed partial class RunnerUI
         if (stage.gameObject.activeSelf != open) stage.gameObject.SetActive(open);
         if (!open) return;
         marketBank.text = RunnerSave.Bank.ToString("N0");
+        RefreshUpgrades();
+        if (marketPage == 0) return;
         if (marketJetskis)
         {
             var bob = stageJetski.localPosition; bob.y = Mathf.Sin(Time.unscaledTime * 2f) * stageJetskiWidth * .006f;

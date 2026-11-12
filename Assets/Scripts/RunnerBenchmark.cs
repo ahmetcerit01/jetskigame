@@ -97,6 +97,7 @@ public sealed class RunnerBenchmark : MonoBehaviour
     static readonly int[] ComparisonShots = { 60, 170, 280, 390, 450, 1350, 2250, 3150, 3600, 4050 };
     readonly StringBuilder shotLog = new();
     string shotDir;
+    int overlapSamples, overlapsSeen, overlapWorst;
     int shot;
     int frames;
     bool skipFrame, capped, seeded;
@@ -176,6 +177,7 @@ public sealed class RunnerBenchmark : MonoBehaviour
             foreach (var c in counters.Take(5)) shotLog.Append($" {c.Name.Replace(" Count", "")}={c.Rec.LastValue}");
             shotLog.Append('\n');
         }
+        if (frames % 30 == 0) { int o = game.CountOverlaps(); overlapSamples++; overlapsSeen += o; overlapWorst = Mathf.Max(overlapWorst, o); }
         var zone = zones[index] ??= new Zone { Biome = game.CurrentBiome.ToString(), ShipsAtStart = game.ShipsSailed };
 
         if (skipFrame) skipFrame = false;   // the frame after a snapshot pays for the snapshot, not for the game
@@ -254,6 +256,10 @@ public sealed class RunnerBenchmark : MonoBehaviour
             sb.Append($"{z.Biome,-14} {s.Length,6} {1000f / s.Average(),8:F0} {P(.5f),10:F2} {P(.95f),7:F2} {P(.99f),7:F2} {s[^1],7:F1} {s.Count(f => f > 16.7f),11} {s.Count(f => f > 33.3f),9}\n");
         }
         AppendBudgets(sb);
+        sb.Append($"overlapping pickups: {overlapsSeen} in {overlapSamples} samples, worst sample {overlapWorst}\n");
+        sb.Append($"score at end: {game.Score}, distance {game.DistanceTravelled:F0} m, coins placed {game.CoinsPlaced}\n");
+        sb.Append($"rider: {game.RiderReport()}\n");
+        foreach (var note in game.OverlapNotes) sb.Append("  overlap: ").Append(note).Append('\n');
         sb.Append($"sailing ships per biome: {string.Join(", ", zones.Select((z, i) => z == null ? "-" : ((i + 1 < Zones && zones[i + 1] != null ? zones[i + 1].ShipsAtStart : game.ShipsSailed) - z.ShipsAtStart).ToString()))}\n");
         sb.Append($"speed at end of each biome: {string.Join(", ", zones.Select(z => z == null ? "-" : z.EndSpeed.ToString("F1")))}\n");
         sb.Append($"\nmarkers found: {string.Join(", ", markers.Select(m => m.name))}\nframes over 34 ms (first {spikes.Count}):\n");

@@ -23,13 +23,14 @@ Shader "JetskiRunner/CurvedStandard"
         #pragma multi_compile_instancing
         #pragma multi_compile_local __ _NORMALMAP
         #pragma multi_compile_local __ _EMISSION
+        #pragma multi_compile_local __ _VERTEXCOLOR
         #include "../../Shaders/RunnerCurve.cginc"
 
         sampler2D _MainTex, _BumpMap, _EmissionMap;
         fixed4 _Color, _EmissionColor;
         float _BumpScale, _Metallic, _Glossiness;
 
-        struct Input { float2 uv_MainTex; };
+        struct Input { float2 uv_MainTex; float4 color : COLOR; };
 
         void vert(inout appdata_full v)
         {
@@ -40,6 +41,9 @@ Shader "JetskiRunner/CurvedStandard"
         void surf(Input i, inout SurfaceOutputStandard o)
         {
             fixed4 c = tex2D(_MainTex, i.uv_MainTex) * _Color;
+            #ifdef _VERTEXCOLOR
+                c.rgb *= i.color.rgb;      // code-built meshes carry their paint in the vertices
+            #endif
             o.Albedo = c.rgb;
             o.Metallic = _Metallic;
             o.Smoothness = _Glossiness;
@@ -49,6 +53,9 @@ Shader "JetskiRunner/CurvedStandard"
             #endif
             #ifdef _EMISSION
                 o.Emission = tex2D(_EmissionMap, i.uv_MainTex).rgb * _EmissionColor.rgb;
+                #ifdef _VERTEXCOLOR
+                    o.Emission *= i.color.rgb;
+                #endif
             #endif
         }
         ENDCG

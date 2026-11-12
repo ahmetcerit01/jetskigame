@@ -795,7 +795,7 @@ public sealed class TropicalScenery
     }
 
     // Size and centre of a prefab in its own space, from mesh bounds; works while the prefab is not in the scene.
-    static Bounds MeshBounds(GameObject prefab)
+    public static Bounds MeshBounds(GameObject prefab)
     {
         var b = new Bounds(); bool any = false;
         foreach (var f in prefab.GetComponentsInChildren<MeshFilter>(true))

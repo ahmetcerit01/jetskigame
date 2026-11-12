@@ -13,7 +13,7 @@ public sealed partial class JetskiRunnerGame : MonoBehaviour
     [SerializeField] float biomeLength = 900f;
     [SerializeField] float biomeBlend = 140f;
     [Header("Run")]
-    [SerializeField] float forwardSpeed = 12f;
+    [SerializeField] float forwardSpeed = 14f;
     [SerializeField] float laneWidth = 2.3f;
     [SerializeField] float spawnAhead = 72f;
     [SerializeField] Shader tropicalWaterShader;
@@ -39,8 +39,7 @@ public sealed partial class JetskiRunnerGame : MonoBehaviour
     [SerializeField] Material foamRingMaterial;
     [SerializeField] GameObject iceTunnelPrefab;
     [SerializeField] float iceTunnelLength = 24f;
-    [SerializeField] float boostMultiplier = 1.6f;
-    [SerializeField] float boostDuration = 3.5f;
+    [SerializeField] float boostMultiplier = 1.3f;
     [Tooltip("Ramp jump")]
     [SerializeField] float jumpDuration = 1.1f;
     [SerializeField] float jumpHeight = 2.2f;
@@ -93,11 +92,11 @@ public sealed partial class JetskiRunnerGame : MonoBehaviour
         }
     }
     // Never settles: on top of the early ramp and biome bonus, every metre survived keeps adding a little.
-    const float EarlyRampDistance = 700f, EndlessGainPerMetre = .0025f, HighestRunSpeed = 72f;
+    const float EarlyRampDistance = 1000f, EndlessGainPerMetre = .0018f, HighestRunSpeed = 72f;   // gentler, to match the slower score
     float RunSpeed => Mathf.Min(HighestRunSpeed, forwardSpeed + (Mathf.Max(maxSpeed, forwardSpeed) - forwardSpeed) * (1f - Mathf.Exp(-distanceTravelled / Mathf.Min(EarlyRampDistance, speedRampDistance))) + BiomeSpeedBonus + distanceTravelled * EndlessGainPerMetre);
     // 0 at the start speed, 1 at max speed; scales spacing, steering and jump timing.
     float SpeedProgress => Mathf.InverseLerp(forwardSpeed, Mathf.Max(maxSpeed, forwardSpeed + .01f), RunSpeed);
-    float CurrentSpeed => crashed || state != RunState.Running ? 0f : RunSpeed * RunnerCatalog.SpeedFactor * (boostLeft > 0 ? boostMultiplier : 1f) * Mathf.Lerp(1f, StumbleSpeed, stumbleBlend);
+    float CurrentSpeed => crashed || state != RunState.Running ? 0f : RunSpeed * RunnerCatalog.SpeedFactor * (boostLeft > 0 ? boostMultiplier : 1f) * Mathf.Lerp(1f, StumbleSpeed, stumbleBlend) * Launch;
     float JumpOffset => jumpTime < 0 ? 0f : 4f * activeJumpHeight * jumpTime * (1f - jumpTime);
     public float Speed => CurrentSpeed;
     public bool Airborne => jumpTime >= 0;
@@ -109,8 +108,8 @@ public sealed partial class JetskiRunnerGame : MonoBehaviour
     public int Coins => coins;
     public bool Crashed => crashed;
     public Atmosphere CurrentAtmosphere => atmosphere;
-    public string BannerText => bannerTime > 0 ? BiomeNames[(int)shownBiome] : null;
-    public float BannerTime => bannerTime;
+    public string BannerText => toastTime > 0 ? toast : bannerTime > 0 ? BiomeNames[(int)shownBiome] : null;
+    public float BannerTime => toastTime > 0 ? toastTime : bannerTime;
     // Play-mode tests drive a full cycle without crashing; obstacles are smashed as if boosting.
     public static bool TestInvulnerable;
 
@@ -317,7 +316,8 @@ public sealed partial class JetskiRunnerGame : MonoBehaviour
         if (postFx)
         {
             postFx.Bloom = a.bloom; postFx.Saturation = a.saturation; postFx.Contrast = a.contrast; postFx.Vignette = a.vignette; postFx.Tint = a.gradeTint;
-            postFx.Radial = Mathf.Lerp(.004f, .02f, Mathf.InverseLerp(forwardSpeed, TopSpeed, RunSpeed)) + (boostLeft > 0 ? .012f : 0f);
+            // a hint of speed at the very edges only: stronger smears the shore and ships beside the lanes
+            postFx.Radial = Mathf.Lerp(EdgeBlurSlow, EdgeBlurFast, Mathf.InverseLerp(forwardSpeed, TopSpeed, RunSpeed)) + (boostLeft > 0 ? EdgeBlurBoost : 0f);
             var focus = gameCamera.WorldToViewportPoint(player.position + Vector3.up * FocusHeight);
             postFx.Focus = new Vector4(focus.x, focus.y, FocusSize.x, FocusSize.y);
         }
@@ -355,7 +355,7 @@ public sealed partial class JetskiRunnerGame : MonoBehaviour
 
     // A model's first draw makes the GPU prepare its mesh, textures and pipeline state: 30-50 ms on a phone, mid-run.
     // So everything the run can show is drawn once behind the loading screen, on the very first frame after launch.
-    const float FocusHeight=.7f;
+    const float FocusHeight=.7f, EdgeBlurSlow=.0015f, EdgeBlurFast=.006f, EdgeBlurBoost=.004f;
     static readonly Vector2 FocusSize=new(.34f,.2f);
     const float JumpNoseUp=-27f, JumpNoseDown=16f, JumpSpinShare=.85f, CrashRoll=24f, CrashPitch=-10f;
     bool jumpSpin;
@@ -373,7 +373,8 @@ public sealed partial class JetskiRunnerGame : MonoBehaviour
         // Hazards build their parts and materials in code, so one of each is built out of sight and removed afterwards.
         int firstChild=movingWorld.childCount, firstSpawned=spawned.Count;
         const float Away=-200f;
-        CreateObstacleRow(0,Away); CreateCoinRow(0,Away,1); CreateFuelPickup(0,Away); CreatePowerUp(0,Away);
+        CreateObstacleRow(0,Away); CreateCoinRow(0,Away,1);
+        for(var kind=TriggerKind.Fuel;kind<=TriggerKind.Chest;kind++) CreatePowerUp(0,Away,kind);
         CreateLogRow(0,Away,false); CreateLogRow(0,Away,true); CreateBannerRow(0,Away,false); CreateBannerRow(0,Away,true);
         CreateLavaRock(0,Away); CreateLightning(0,Away); CreateIceFloe(0,Away);
         if(rampPrefab) CreateRampRow(0,Away);
@@ -538,8 +539,63 @@ public sealed partial class JetskiRunnerGame : MonoBehaviour
                 for (int l = 0; l < 3; l++)
                     if (l != selected && l != TrafficLane(nextRowAt)) { CreateLavaRock(l, nextRowAt + gap * .5f); break; }
             // a coin trail along the open lane fills the stretch up to the next row
-            if (hazards && Random.value < .8f) CreateCoinRow(selected, nextRowAt + TrailStart, Mathf.FloorToInt((gap - TrailStart) / 3.6f));
+            if (hazards && Random.value < CoinTrailChance) CreateCoinRow(selected, nextRowAt + TrailStart, Mathf.FloorToInt((gap - TrailStart) / 3.6f));
+            if (hazards) SpawnTreasure(selected, nextRowAt, gap);
+            ResolveOverlaps(rowFirst);
             nextRowAt += gap;
+        }
+    }
+
+    // Coins and pickups never sit inside something else. A new row can land on the coin trail the last row
+    // left in its lane, a pickup can land on a hazard: what is loose gives way to what is solid.
+    const float OverlapMarginX=.9f, OverlapMarginZ=1.4f;
+    static bool Loose(TriggerKind k)=>k<=TriggerKind.Chest;
+    static bool Blocks(TriggerKind solid,TriggerKind loose)=>solid==TriggerKind.Obstacle||solid==TriggerKind.Ship||(loose==TriggerKind.Coin&&Loose(solid)&&solid!=TriggerKind.Coin);
+
+#if JETSKI_BENCHMARK
+    // Benchmark check: loose pickups sitting inside something solid right now, measured without any margin.
+    public readonly List<string> OverlapNotes=new();
+    public int CountOverlaps()
+    {
+        int n=0;
+        foreach(var go in spawned)
+        {
+            if(!go||!go.TryGetComponent<RunnerTrigger>(out var loose)||!Loose(loose.Kind)) continue;
+            foreach(var other in spawned)
+            {
+                if(other==go||!other||!other.TryGetComponent<RunnerTrigger>(out var solid)||!Blocks(solid.Kind,loose.Kind)) continue;
+                var c=other.GetComponentInChildren<Collider>();
+                if(c&&c.bounds.Contains(new Vector3(go.transform.position.x,c.bounds.center.y,go.transform.position.z)))
+                {
+                    n++;
+                    if(OverlapNotes.Count<12) OverlapNotes.Add($"{loose.Kind} in {solid.Kind} '{other.name}' at {distanceTravelled:F0} m, x {go.transform.localPosition.x:F1}/{other.transform.localPosition.x:F1} z {go.transform.localPosition.z:F1}/{other.transform.localPosition.z:F1}");
+                }
+            }
+        }
+        return n;
+    }
+#endif
+
+    void ResolveOverlaps(int firstNew)
+    {
+        Physics.SyncTransforms();
+        for(int i=spawned.Count-1;i>=0;i--)
+        {
+            var go=spawned[i];
+            if(!go||!go.TryGetComponent<RunnerTrigger>(out var loose)||!Loose(loose.Kind)) continue;
+            var p=go.transform.position;
+            for(int j=0;j<spawned.Count;j++)
+            {
+                if(j==i||(i<firstNew&&j<firstNew)) continue;   // older pairs were already checked
+                var other=spawned[j];
+                if(!other||!other.TryGetComponent<RunnerTrigger>(out var solid)||!Blocks(solid.Kind,loose.Kind)) continue;
+                var c=other.GetComponentInChildren<Collider>();
+                if(!c) continue;
+                var b=c.bounds; b.Expand(new Vector3(OverlapMarginX,0f,OverlapMarginZ));
+                if(!b.Contains(new Vector3(p.x,b.center.y,p.z))) continue;
+                Destroy(go); spawned.RemoveAt(i);
+                break;
+            }
         }
     }
 
@@ -594,6 +650,7 @@ public sealed partial class JetskiRunnerGame : MonoBehaviour
     void PlayerJump()
     {
         if (jumpTime >= 0) return;
+        RunnerMissions.Add(RunnerMissions.Goal.Jumps, 1);
         StartJump(playerJumpDuration * Mathf.Lerp(1f, .82f, SpeedProgress), playerJumpHeight);
     }
 
@@ -807,7 +864,7 @@ public sealed partial class JetskiRunnerGame : MonoBehaviour
     }
 
     // White spray fans off both sides of the hull plus a rooster tail, as in the gameplay render.
-    const float SprayTravel=14f, SprayMaxScreenSize=.1f;
+    const float SprayTravel=5f, SprayMaxScreenSize=.035f;   // spray stays around the hull; past it, it smeared the lower screen
 
     void CreateSpray()
     {
@@ -1165,10 +1222,12 @@ public sealed partial class JetskiRunnerGame : MonoBehaviour
         sail=Mathf.Min(sail,room*v/Mathf.Max(1f,span-room));
         if(sail<shipSailSpeed*SailTiers[0]*.5f) return;
         lastSail=(small?SpawnSkiff(skiff,lane,z,sail):SpawnShip(lane,z,sail)).GetComponent<RunnerTrigger>();
+        ClearSailingPath(lane,z,sail);
         ShipsSailed++;
     }
 
-    // A small fast skiff: running into it stumbles the player, but it cannot be jumped or broken.
+    // A small fast skiff: it cannot be jumped or broken, and running into its bow throws the rider off.
+    // Only a side-swipe while changing lanes is a stumble, as with any hazard.
     const string SkiffModel="37-pirate-skiff";
     const float SkiffChance=.45f, SkiffSail=2.6f, SkiffScale=2.2f, SkiffYaw=90f, SkiffDraft=.6f, SkiffTriggerHeight=6f;
     GameObject SpawnSkiff(GameObject prefab,int laneIndex,float z,float sail)
@@ -1177,15 +1236,56 @@ public sealed partial class JetskiRunnerGame : MonoBehaviour
         boat.name="Pirate skiff | sailing head-on";
         boat.transform.localScale=Vector3.one*SkiffScale;
         var trigger=boat.GetComponent<RunnerTrigger>();
-        trigger.Bump=true; trigger.Yaw=SkiffYaw; trigger.SailSpeed=sail; trigger.Draft=SkiffDraft;
-        // tall enough that no jump clears it: a boat has to be steered around
+        trigger.Yaw=SkiffYaw; trigger.SailSpeed=sail; trigger.Draft=SkiffDraft;
+        // tall enough that no jump clears it, and as wide and long as the hull so nothing seems to pass through it
         var box=boat.GetComponent<BoxCollider>();
-        if(box){ var size=box.size; size.y=SkiffTriggerHeight; box.size=size; var centre=box.center; centre.y=SkiffTriggerHeight*.5f; box.center=centre; }
+        if(box){ var size=box.size; size.x/=HazardTriggerShrink; size.z/=HazardTriggerShrink; size.y=SkiffTriggerHeight; box.size=size; var centre=box.center; centre.y=SkiffTriggerHeight*.5f; box.center=centre; }
         boat.transform.localRotation=Quaternion.Euler(0,SkiffYaw,0);
         return boat;
     }
 
-    // Removes what a row placed in the traffic lane (coins may stay: a ship simply sails through them).
+    const float CoinSpacing=3.6f, CoinClearance=1.8f, CoinDensity=.7f, CoinTrailChance=.7f;
+#if JETSKI_BENCHMARK
+    public int CoinsPlaced { get; private set; }
+    public string RiderReport()
+    {
+        if(!rider) return "no rider";
+        var rs=rider.GetComponentsInChildren<Renderer>(true);
+        int on=0; foreach(var r in rs) if(r.enabled&&r.gameObject.activeInHierarchy) on++;
+        var m=rs.Length>0?rs[0].sharedMaterial:null;
+        return $"{rider.name} active {rider.gameObject.activeInHierarchy}, renderers on {on}/{rs.Length}, shader {(m?m.shader.name:"none")}, state {state}, heroLanded {heroLanded}, intro {(introRoot?"present":"gone")}, local pos {rider.transform.localPosition}, scale {rider.transform.lossyScale}";
+    }
+#endif
+
+    // A coin already sitting at this spot in the lane, at water height (coins arcing over a jump are left alone).
+    bool CoinNear(int lane,float z)
+    {
+        float x=(lane-1)*laneWidth;
+        foreach(var go in spawned)
+        {
+            if(!go||!go.TryGetComponent<RunnerTrigger>(out var t)||t.Kind!=TriggerKind.Coin) continue;
+            var p=go.transform.localPosition;
+            if(Mathf.Abs(p.x-x)<laneWidth*.5f&&Mathf.Abs(p.z-z)<CoinClearance&&p.y<1.2f) return true;
+        }
+        return false;
+    }
+
+    // A ship sails on until it meets the player, possibly out of its stretch: clear the loose pickups on that way.
+    void ClearSailingPath(int lane,float shipZ,float sail)
+    {
+        float v=Mathf.Max(1f,RunSpeed), meet=shipZ-sail*Mathf.Max(0f,shipZ-distanceTravelled)/(v+sail);
+        float x=(lane-1)*laneWidth;
+        for(int i=spawned.Count-1;i>=0;i--)
+        {
+            var go=spawned[i];
+            if(!go||!go.TryGetComponent<RunnerTrigger>(out var t)||!Loose(t.Kind)) continue;
+            var p=go.transform.localPosition;
+            if(Mathf.Abs(p.x-x)>=laneWidth*.5f||p.z<meet-shipLength||p.z>shipZ+shipLength) continue;
+            Destroy(go); spawned.RemoveAt(i);
+        }
+    }
+
+    // Removes what a row placed in the traffic lane, coins included: a ship sailing through them looks broken.
     void ClearTrafficLane(float z,int firstSpawned)
     {
         int lane=TrafficLane(z);
@@ -1194,7 +1294,7 @@ public sealed partial class JetskiRunnerGame : MonoBehaviour
         for(int i=spawned.Count-1;i>=firstSpawned;i--)
         {
             var go=spawned[i];
-            if(!go||!go.TryGetComponent<RunnerTrigger>(out var t)||t.Kind==TriggerKind.Coin) continue;
+            if(!go||!go.TryGetComponent<RunnerTrigger>(out var t)) continue;
             if(Mathf.Abs(go.transform.localPosition.x-x)>=laneWidth*.5f) continue;
             Destroy(go); spawned.RemoveAt(i);
         }
@@ -1237,40 +1337,25 @@ public sealed partial class JetskiRunnerGame : MonoBehaviour
         return ship;
     }
 
-    void CreateCoinRow(int laneIndex,float z,int count)
+    // Returns the last coin it placed, or null when every spot was skipped.
+    GameObject CreateCoinRow(int laneIndex,float z,int count)
     {
+        GameObject last=null;
+        if(count>1) count=Mathf.Max(1,Mathf.RoundToInt(count*CoinDensity));   // single coins mark a jump arc and stay
         for(int i=0;i<count;i++)
         {
-            GameObject coin;
-            if (goldPrefab)
-            {
-                coin=Instantiate(goldPrefab,movingWorld);
-                coin.name="Gold pickup | Blender anchor coin";
-                foreach(var r in coin.GetComponentsInChildren<Renderer>())
-                {
-                    var from=r.sharedMaterial; if(!from) continue;
-                    if(!coinMaterials.TryGetValue(from,out var to))
-                    {
-                        // Standard, built from the emissive template so the variant survives shader stripping in builds
-                        to=new Material(emissiveTemplate); to.EnableKeyword("_EMISSION"); to.SetTexture("_MainTex",from.HasProperty("baseColorTexture")?from.GetTexture("baseColorTexture"):from.mainTexture);
-                        to.enableInstancing=true;
-                        to.SetColor("_Color",Color.white); to.SetFloat("_Metallic",.25f); to.SetFloat("_Glossiness",.6f); to.SetColor("_EmissionColor",Color.black);
-                        coinMaterials[from]=to;
-                    }
-                    r.sharedMaterial=to;
-                }
-                coin.transform.localPosition=new Vector3((laneIndex-1)*laneWidth,.60f,z+i*3.6f);
-                coin.transform.localRotation=Quaternion.Euler(0,0,0);
-            }
-            else
-            {
-                coin=CreatePrimitive("Gold pickup",PrimitiveType.Cylinder,movingWorld,new Vector3((laneIndex-1)*laneWidth,.48f,z+i*2.25f),new Vector3(.68f,.14f,.68f),gold);
-                coin.transform.rotation=Quaternion.Euler(90,0,0);
-            }
+            if(TrafficLane(z+i*CoinSpacing)==laneIndex) continue;   // a trail may run on into the next stretch, where this lane is the ships'
+            if(CoinNear(laneIndex,z+i*CoinSpacing)) continue;       // another row already put a coin here
+            var coin=NewCoin(movingWorld);
+            coin.transform.localPosition=new Vector3((laneIndex-1)*laneWidth,.60f,z+i*CoinSpacing);
             coin.AddComponent<SphereCollider>().isTrigger=true;
             coin.AddComponent<RunnerTrigger>().Init(this,TriggerKind.Coin);
-            spawned.Add(coin);
+            spawned.Add(coin); last=coin;
+#if JETSKI_BENCHMARK
+            CoinsPlaced++;
+#endif
         }
+        return last;
     }
     void CreateZigzagRow(int start,float z)
     { for(int i=0;i<5;i++) CreateCoinRow((start+i)%3,z+i*1.8f,1); }
@@ -1298,7 +1383,7 @@ public sealed partial class JetskiRunnerGame : MonoBehaviour
         go.transform.localScale*=fit;
     }
 
-    const float UnjumpableHeight=12f;
+    const float UnjumpableHeight=12f, HazardTriggerShrink=.75f;
 
     GameObject SpawnAsset(GameObject prefab,int laneIndex,float z,TriggerKind kind)
     {
@@ -1306,7 +1391,7 @@ public sealed partial class JetskiRunnerGame : MonoBehaviour
         go.transform.localPosition=new Vector3((laneIndex-1)*laneWidth,WaterY,z);
         go.transform.localRotation=Quaternion.identity;
         if(kind>=TriggerKind.Obstacle) FitToLane(prefab,go);
-        AddBoundsTrigger(go,kind>=TriggerKind.Obstacle ? .75f : 1f);
+        AddBoundsTrigger(go,kind>=TriggerKind.Obstacle ? HazardTriggerShrink : 1f);
         var trigger=go.AddComponent<RunnerTrigger>(); trigger.Init(this,kind);
         // ships and barrels cannot be jumped: their trigger reaches above any jump
         if(kind==TriggerKind.Ship || (kind==TriggerKind.Obstacle && NameHas(prefab,"barrel")))
@@ -1363,19 +1448,16 @@ public sealed partial class JetskiRunnerGame : MonoBehaviour
         for(int i=1;i<=4;i++)
         {
             float t=i/5f;
-            CreateCoinRow(laneIndex,z+1.5f+t*flight,1);
-            var coin=spawned[spawned.Count-1].transform;
+            var made=CreateCoinRow(laneIndex,z+1.5f+t*flight,1);
+            if(!made) continue;   // skipped spot: never lift whatever was spawned last
+            var coin=made.transform;
             coin.localPosition=new Vector3(coin.localPosition.x,.6f+4f*jumpHeight*t*(1f-t),z+1.5f+t*flight);
         }
         int other=(laneIndex+Random.Range(1,3))%3;
         SpawnAsset(obstaclePrefabs[Random.Range(0,obstaclePrefabs.Length)],other,z+flight*.5f,TriggerKind.Obstacle);
     }
 
-    void CreateFuelPickup(int laneIndex,float z)
-    {
-        var can=SpawnAsset(fuelPrefab,laneIndex,z,TriggerKind.Fuel);
-        can.transform.localPosition+=Vector3.up*.75f;
-    }
+    void CreateFuelPickup(int laneIndex,float z)=>CreatePowerUp(laneIndex,z,TriggerKind.Fuel);
 
     void CleanupPassed()
     {
@@ -1459,7 +1541,12 @@ public sealed partial class JetskiRunnerGame : MonoBehaviour
         switch(trigger.Kind)
         {
             case TriggerKind.Coin: Collect(trigger.gameObject); break;
-            case TriggerKind.Fuel: boostLeft=BoostTime; audioFx?.PowerUp(); Destroy(trigger.gameObject); break;
+            case TriggerKind.Fuel:
+                boostLeft=BoostTime; audioFx?.PowerUp(); RunnerMissions.Add(RunnerMissions.Goal.PowerUps,1);
+                EmitDrops(trigger.transform.position,14,Vector3.zero,3f,1f,4f,.3f,.6f,CurrentSpeed);
+                Destroy(trigger.gameObject);
+                break;
+            case TriggerKind.Key: case TriggerKind.Chest: CollectTreasure(trigger); break;
             case TriggerKind.Magnet: case TriggerKind.Shield: case TriggerKind.DoubleCoins: Pickup(trigger); break;
             case TriggerKind.Ramp: if(jumpTime<0){ duckLeft=0; StartJump(jumpDuration,jumpHeight); jumpSpin=true; } break;
             case TriggerKind.Obstacle:
@@ -1470,7 +1557,7 @@ public sealed partial class JetskiRunnerGame : MonoBehaviour
                     BreakApart(trigger.transform.position,true);
                     Destroy(trigger.gameObject);
                 }
-                if(boostLeft>0){ ImpactSplash(trigger.transform.position,1f); trigger.Knock(player.position.x); if(rider) rider.Hit(); return; } // boost smashes through
+                if(boostLeft>0){ ImpactSplash(trigger.transform.position,1f); trigger.Knock(player.position.x); if(rider) rider.Hit(); RunnerMissions.Add(RunnerMissions.Goal.Smashes,1); return; } // boost smashes through
                 if(AbsorbHit(trigger) || TryStumble(trigger)) return;
                 Crash();
                 break;
@@ -1493,7 +1580,7 @@ public sealed partial class JetskiRunnerGame : MonoBehaviour
     }
 
     // order matters: everything from Ramp on is a hazard (revive clears them), from Obstacle on shrinks its trigger
-    enum TriggerKind { Coin, Fuel, Magnet, Shield, DoubleCoins, Ramp, Obstacle, Overhead, Strike, Ship }
+    enum TriggerKind { Coin, Fuel, Magnet, Shield, DoubleCoins, Key, Chest, Ramp, Obstacle, Overhead, Strike, Ship }
 
     sealed partial class RunnerTrigger:MonoBehaviour
     {
@@ -1540,11 +1627,12 @@ public sealed partial class JetskiRunnerGame : MonoBehaviour
             }
             UpdateHazard();
             if(Kind==TriggerKind.Coin) transform.Rotate(0,32f*Time.deltaTime,0,Space.World);
-            else if(Kind==TriggerKind.Fuel) transform.Rotate(0,60f*Time.deltaTime,0,Space.World);
-            else if(Kind>=TriggerKind.Magnet && Kind<=TriggerKind.DoubleCoins)
+            else if(Kind>=TriggerKind.Fuel && Kind<=TriggerKind.Chest)
             {
-                transform.Rotate(0,90f*Time.deltaTime,0,Space.World);
-                var p=transform.localPosition; p.y=WaterY+1.25f+Mathf.Sin(Time.time*3f)*.15f; transform.localPosition=p;
+                // flat ones sway to keep their face to the player; the others spin
+                if(Kind==TriggerKind.Fuel||Kind==TriggerKind.DoubleCoins||Kind==TriggerKind.Shield) transform.localRotation=Quaternion.Euler(0,Mathf.Sin(Time.time*2.4f)*34f,Mathf.Sin(Time.time*1.7f)*6f);
+                else transform.Rotate(0,90f*Time.deltaTime,0,Space.World);
+                var p=transform.localPosition; p.y=WaterY+PickupHover+Mathf.Sin(Time.time*3f)*.15f; transform.localPosition=p;
             }
             else if(Kind==TriggerKind.Ship && !game.crashed)
             {

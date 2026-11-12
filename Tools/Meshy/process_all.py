@@ -13,7 +13,7 @@ ASSETS = json.loads((Path(__file__).parent / manifest).read_text())
 only = set(args)
 
 def run(x):
-    tex = 2048 if x["size"] >= 4 else 1024         # small props never fill the screen
+    tex = x.get("texture", 2048 if x["size"] >= 4 else 1024)   # small props never fill the screen, unless a bake needs the detail
     r = subprocess.run(["blender", "-b", "-P", str(ROOT / "Tools/Meshy/process_asset.py"), "--",
                         str(ROOT / "output/meshy_raw" / (x["name"] + ".glb")), str(ROOT / "Assets/Models/Meshy/Shore" / (x["name"] + ".glb")),
                         "--fit", x["fit"], "--size", str(x["size"]), "--faces", str(x["faces"]), "--texture", str(tex), "--voxel", str(x.get("voxel", 0)), "--textures-dir", str(ROOT / "Assets/Art/Shore"),

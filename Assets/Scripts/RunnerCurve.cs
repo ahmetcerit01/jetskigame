@@ -96,13 +96,24 @@ public static class RunnerCurve
 
     static void Remember(Material m)
     {
-        if (originals.Count == 0) Application.quitting += Restore;
+        if (originals.Count == 0)
+        {
+            // Leaving play mode comes first, and is what a batch-mode capture does before it quits.
+            Application.quitting += Restore;
+            UnityEditor.EditorApplication.playModeStateChanged += RestoreOnExit;
+        }
         originals.Add((m, m.shader, m.rawRenderQueue, m.shaderKeywords, m.enableInstancing));
+    }
+
+    static void RestoreOnExit(UnityEditor.PlayModeStateChange change)
+    {
+        if (change == UnityEditor.PlayModeStateChange.ExitingPlayMode) Restore();
     }
 
     static void Restore()
     {
         Application.quitting -= Restore;
+        UnityEditor.EditorApplication.playModeStateChanged -= RestoreOnExit;
         foreach (var (material, shader, queue, keywords, instancing) in originals)
             if (material)
             {

@@ -18,7 +18,7 @@ public static class JetskiFeatureCapture
         (3.2f, "boost"), (3.28f, "shot:boost"),
         (3.3f, "spawn:CreateLogRow"), (4.15f, "shot:log"),
         (4.4f, "spawn:CreateBannerRow"), (5.25f, "shot:banner"),
-        (5.4f, "spawn:CreatePowerUp"), (6.2f, "shot:powerup"),
+        (5.4f, "pickups"), (5.55f, "shot:powerup"), (5.9f, "shot:powerup_far"),
         (6.3f, "spawn:CreateLavaRock"), (7.25f, "shot:lava"),
         (7.4f, "spawn:CreateLightning"), (8.32f, "shot:lightning_warn"), (9.0f, "shot:lightning"),
         (9.3f, "spawn:CreateIceFloe"), (10.2f, "shot:icefloe"),
@@ -28,6 +28,24 @@ public static class JetskiFeatureCapture
         (13.32f, "ramp_jump"), (13.56f, "shot:ramp_jump"), (13.6f, "crash"), (13.95f, "shot:crash_fly"), (15.4f, "shot:gameover"), (15.5f, "curtain_restart"), (17.5f, "curtain_check"),
     };
 
+    // -intro: the opening sequence only, frame by frame.
+    static readonly (float t, string action)[] IntroSteps =
+    {
+        (.3f, "missions"), (.9f, "shot:ui_missions"), (.95f, "chests"), (1.5f, "shot:ui_chests"), (1.55f, "menu"), (2.1f, "shot:intro_00_menu"), (2.2f, "play"),
+        (2.5f, "shot:intro_03"), (2.9f, "shot:intro_07"), (3.3f, "shot:intro_11"), (3.7f, "shot:intro_15"),
+        (4.1f, "shot:intro_19"), (4.35f, "shot:intro_21"), (4.5f, "shot:intro_23"), (4.65f, "shot:intro_24"), (4.8f, "shot:intro_26"), (5.1f, "shot:intro_29"),
+        (5.4f, "shot:intro_32"), (5.8f, "shot:intro_36"), (6.3f, "shot:intro_41"), (7.1f, "shot:intro_49"),
+    };
+
+    // -ui: every screen of the front end, then a run, the pause panel and the game-over panel.
+    static readonly (float t, string action)[] UiSteps =
+    {
+        (3.3f, "shot:ui_menu"), (3.35f, "market:0"), (4.00f, "shot:ui_market_upgrades"), (4.05f, "market:1"), (4.70f, "shot:ui_market_jetski"),
+        (4.75f, "market:2"), (5.40f, "shot:ui_market_pirate"), (5.45f, "settings"), (5.90f, "shot:ui_settings"), (5.95f, "missions"), (6.40f, "shot:ui_missions"),
+        (6.45f, "chests"), (6.90f, "shot:ui_chests"), (6.95f, "menu"), (7.40f, "play"), (10.40f, "shot:ui_hud"), (10.45f, "pause"), (10.90f, "shot:ui_pause"),
+        (10.95f, "pause"), (11.20f, "crash"), (13.30f, "shot:ui_over"),
+    };
+
     static JetskiFeatureCapture() { if (SessionState.GetBool(Key + "on", false)) EditorApplication.update += Tick; }
 
     public static void Run()
@@ -35,6 +53,8 @@ public static class JetskiFeatureCapture
         string dir = "Logs/FeatureCapture";
         var args = System.Environment.GetCommandLineArgs();
         for (int i = 0; i < args.Length - 1; i++) if (args[i] == "-captureDir") dir = args[i + 1];
+        SessionState.SetBool(Key + "intro", System.Array.IndexOf(args, "-intro") >= 0);
+        SessionState.SetBool(Key + "ui", System.Array.IndexOf(args, "-ui") >= 0);
         Directory.CreateDirectory(dir);
         SessionState.SetString(Key + "dir", Path.GetFullPath(dir));
         SessionState.SetBool(Key + "on", true); SessionState.SetInt(Key + "step", 0); SessionState.SetFloat(Key + "start", -1);
@@ -58,20 +78,29 @@ public static class JetskiFeatureCapture
             var canvas = ui.GetComponent<Canvas>(); canvas.renderMode = RenderMode.ScreenSpaceCamera; canvas.worldCamera = cam; canvas.planeDistance = 1f;
         }
         float start = SessionState.GetFloat(Key + "start", -1);
-        if (start < 0) { SessionState.SetFloat(Key + "start", Time.time); return; }
-        float t = Time.time - start - BootSeconds;
+        if (start < 0) { SessionState.SetFloat(Key + "start", Time.unscaledTime); return; }
+        float t = Time.unscaledTime - start - BootSeconds;   // keeps going while the game is paused
         int step = SessionState.GetInt(Key + "step", 0);
         var flags = BindingFlags.NonPublic | BindingFlags.Instance;
+        bool uiMode = SessionState.GetBool(Key + "ui", false);
+        var Steps = uiMode ? UiSteps : SessionState.GetBool(Key + "intro", false) ? IntroSteps : JetskiFeatureCapture.Steps;
         var gt = typeof(JetskiRunnerGame);
         while (step < Steps.Length && t >= Steps[step].t)
         {
             var a = Steps[step].action;
-            if (a == "shop" || a == "menu" || a == "settings")
+            if (a == "pickups") game.DebugSpawnPickups(game.DistanceTravelled + 7f);
+            else if (a.StartsWith("market:"))
+            {
+                typeof(RunnerUI).GetMethod("OpenMarket", flags).Invoke(ui, null);
+                typeof(RunnerUI).GetMethod("SetMarketPage", flags).Invoke(ui, new object[] { int.Parse(a.Substring(7)) });
+            }
+            else if (a == "pause") game.TogglePause();
+            else if (a == "shop" || a == "menu" || a == "settings" || a == "missions" || a == "chests")
             {
                 var panel = (GameObject)typeof(RunnerUI).GetField(a, flags).GetValue(ui);
                 typeof(RunnerUI).GetMethod("Show", flags).Invoke(ui, new object[] { panel });
             }
-            else if (a == "play") { RunnerSave.Bank = 640; game.BeginRun(true); JetskiRunnerGame.TestInvulnerable = true; }   // in-memory bank: enough to offer a continue
+            else if (a == "play") { RunnerSave.Bank = uiMode ? 12450 : 640; game.BeginRun(!SessionState.GetBool(Key + "intro", false)); JetskiRunnerGame.TestInvulnerable = true; }   // in-memory bank: enough to offer a continue
             else if (a.StartsWith("spawn:"))
             {
                 var m = gt.GetMethod(a.Substring(6), flags);
